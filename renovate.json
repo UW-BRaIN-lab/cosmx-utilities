@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates: uv (pyproject.toml/uv.lock), mise.toml tools, .python-version, pre-commit hooks, GitHub Actions and the Dockerfile. Not covered: the Apptainer recipes in pipeline/containers/.",
+  "description": "Dependency updates: uv (pyproject.toml/uv.lock), mise.toml tools, .python-version, pre-commit hooks, GitHub Actions, the Dockerfile and the Floci test image (customManagers). Not covered: the Apptainer recipes in pipeline/containers/.",
   "extends": [
     "config:recommended",
     ":semanticCommits",
@@ -10,6 +10,16 @@
   ],
   "timezone": "America/Los_Angeles",
   "osvVulnerabilityAlerts": true,
+  "customManagers": [
+    {
+      "description": "Docker image tags kept in Python constants under a `# renovate: datasource=... depName=...` comment, e.g. the Floci image in tests/conftest.py.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^tests/conftest\\.py$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Z_]+ = \"[^\":]+:(?<currentValue>[^\"]+)\""
+      ]
+    }
+  ],
   "packageRules": [
     {
       "description": "Keep the version ranges in pyproject.toml (e.g. numpy<2, python<3.11) as written; only move uv.lock within them.",
