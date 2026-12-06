@@ -88,6 +88,22 @@ uv run python scripts/process-slides.py s3://bucket/study/
 
 The full guide is [`docs/napari.md`](docs/napari.md): carrying annotations into Napari, 3D segmentation, viewing on EC2 or your own machine, and infrastructure setup ([`fargate/FARGATE-SETUP.md`](fargate/FARGATE-SETUP.md)). Container images are published on [GHCR](https://github.com/UW-BRaIN-lab/cosmx-utilities/pkgs/container/cosmx-utilities).
 
+## Tests
+
+```bash
+uv sync                 # installs the dev group (pytest, assertpy)
+uv run pytest           # scripts, pipeline and napari-cosmx-fork tests
+```
+
+The fork's GUI tests need Qt and need the `gui` extra plus the `gui-test` group (pytest-qt); without the `gui` extra (napari and Qt) they are not collected. They need a display or OpenGL, so on a headless Linux box run them under `xvfb-run -a`, as CI does (on macOS or a desktop, drop `xvfb-run -a`):
+
+```bash
+uv sync --extra gui --group gui-test
+QT_QPA_PLATFORM=offscreen xvfb-run -a uv run pytest napari-cosmx-fork/src/napari_cosmx/_tests
+```
+
+Tests use [assertpy](https://github.com/assertpy/assertpy) (`assert_that(...)`), not bare `assert` statements; a pre-commit hook rejects bare asserts in test files. `pytest.raises` is fine. CI (`.github/workflows/tests.yml`) runs the plain suite, the GUI tests and the pre-commit hooks on pull requests.
+
 ## Repository layout
 
 ```
