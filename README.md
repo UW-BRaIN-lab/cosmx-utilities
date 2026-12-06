@@ -109,7 +109,7 @@ Tests use [assertpy](https://github.com/assertpy/assertpy) (`assert_that(...)`),
 The tests in `tests/s3` exercise the S3/Kopah code against [Floci](https://github.com/floci-io/floci), a local AWS emulator, started in a container by [Testcontainers](https://testcontainers.com/). `tests/fargate` checks the Fargate launcher (`scripts/process-slides.py`): most of its tests pin the ECS requests with botocore's Stubber and need no container, and the ones that read a slide from S3 use Floci too. The Floci tests carry the `container` marker and never reach real AWS or Kopah:
 
 ```bash
-uv run pytest -m container    # only the container tests
+uv run pytest -m "container and not worker_image"    # only the container tests, without the worker image
 ```
 
 They need a container runtime (Docker or Podman). Without one they are skipped with "no container runtime", so a plain `uv run pytest` stays green on machines without one, Hyak included. Set `COSMX_REQUIRE_CONTAINERS=1` to make a missing runtime fail instead of skip.
@@ -129,6 +129,20 @@ TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
 In CI the `pytest` job uses the GitHub runner's own Docker daemon, with `COSMX_REQUIRE_CONTAINERS=1`. There is no Docker-in-Docker, and the workflow sets no `DOCKER_HOST`.
+
+### Worker image test
+
+`tests/fargate/test_worker_image.py` runs the headless worker image (the Dockerfile's `headless` target) against Floci, with the container command the Fargate launcher sends. The image is about 4 GB, so the test carries the `worker_image` marker and is deselected by default (`addopts` in `pyproject.toml`). Run it on its own; like the other `container` tests it needs a container runtime:
+
+```bash
+uv run pytest -m worker_image
+```
+
+It uses the image tagged `cosmx-utilities:worker-image-test` and builds it (for `linux/amd64`, emulated and slow on Apple Silicon) only when that tag is missing. An existing image is reused as it is, so after changing the Dockerfile, `scripts/` or `napari-cosmx-fork/`, delete the tag to force a rebuild:
+
+```bash
+docker rmi cosmx-utilities:worker-image-test
+```
 
 ## Repository layout
 
