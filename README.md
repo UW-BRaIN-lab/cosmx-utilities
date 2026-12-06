@@ -102,7 +102,7 @@ uv sync --extra gui --group gui-test
 QT_QPA_PLATFORM=offscreen xvfb-run -a uv run pytest napari-cosmx-fork/src/napari_cosmx/_tests
 ```
 
-Tests use [assertpy](https://github.com/assertpy/assertpy) (`assert_that(...)`), not bare `assert` statements; a pre-commit hook rejects bare asserts in test files. `pytest.raises` is fine. CI (`.github/workflows/tests.yml`) runs the plain suite, the GUI tests and the pre-commit hooks on pull requests.
+Tests use [assertpy](https://github.com/assertpy/assertpy) (`assert_that(...)`), not bare `assert` statements; a pre-commit hook rejects bare asserts in test files. `pytest.raises` is fine. CI (`.github/workflows/tests.yml`) runs the plain suite, the worker image test (in its own job, which builds the image), the GUI tests and the pre-commit hooks on pull requests.
 
 ### S3 integration tests
 
