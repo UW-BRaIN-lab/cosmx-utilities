@@ -13,6 +13,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
+from assertpy import assert_that
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import celltype_by_group as cg  # noqa: E402
@@ -36,22 +38,28 @@ def _table(seed=0):
 def test_bh_matches_a_hand_computed_case():
     q = cg.benjamini_hochberg(np.array([0.01, 0.04, 0.03, 0.20]))
     print(q)
-    assert np.allclose(q, [0.04, 0.0533333, 0.0533333, 0.20], atol=1e-6)
+    assert_that(np.allclose(q, [0.04, 0.0533333, 0.0533333, 0.20], atol=1e-6)).is_true()
 
 
 def test_percentages_enrichment_and_donor_unit():
     t = _table()
     counts, pct, enr = cg.pct_and_enrichment(t, "fine", cg.GROUPS)
-    assert np.allclose(pct[cg.GROUPS].sum(axis=1), 100, atol=0.05)
+    assert_that(np.allclose(pct[cg.GROUPS].sum(axis=1), 100, atol=0.05)).is_true()
     # the big donor makes cell-level and donor-level answers differ: cell level is pulled to each group's first donor
     dl = cg.donor_level(t, "fine", cg.GROUPS)
     print(dl[[f"mean_pct_{g}" for g in cg.GROUPS] + ["q"]].round(3))
-    assert dl.loc["X", "mean_pct_Control"] < 15 and dl.loc["X", "mean_pct_AD+LATE SORL1"] > 25    # planted 10% -> 30%
-    assert dl.loc["Y", "mean_pct_Control"] > 25 and dl.loc["Y", "mean_pct_AD+LATE SORL1"] < 15    # planted 30% -> 10%
-    assert dl.loc["X", "q"] < 0.1 and dl.loc["Y", "q"] < 0.1 and dl.loc["Z", "q"] > 0.1           # Z is flat
+    assert_that(dl.loc["X", "mean_pct_Control"]).is_less_than(15)                                 # planted 10% -> 30%
+    assert_that(dl.loc["X", "mean_pct_AD+LATE SORL1"]).is_greater_than(25)
+    assert_that(dl.loc["Y", "mean_pct_Control"]).is_greater_than(25)                              # planted 30% -> 10%
+    assert_that(dl.loc["Y", "mean_pct_AD+LATE SORL1"]).is_less_than(15)
+    assert_that(dl.loc["X", "q"]).is_less_than(0.1)
+    assert_that(dl.loc["Y", "q"]).is_less_than(0.1)
+    assert_that(dl.loc["Z", "q"]).is_greater_than(0.1)                                            # Z is flat
     # trend across the ordered Control < AD Pure < AD+LATE axis (planted X 10->15->20%, Y 30->25->20%, Z flat)
-    assert dl.loc["X", "trend_rho"] > 0.5 and dl.loc["Y", "trend_rho"] < -0.5, dl[["trend_rho", "trend_q"]]
-    assert dl.loc["X", "trend_q"] < 0.05 and dl.loc["Z", "trend_q"] > 0.1
+    assert_that(dl.loc["X", "trend_rho"]).described_as(str(dl[["trend_rho", "trend_q"]])).is_greater_than(0.5)
+    assert_that(dl.loc["Y", "trend_rho"]).described_as(str(dl[["trend_rho", "trend_q"]])).is_less_than(-0.5)
+    assert_that(dl.loc["X", "trend_q"]).is_less_than(0.05)
+    assert_that(dl.loc["Z", "trend_q"]).is_greater_than(0.1)
 
 
 def test_crosswalk_follows_cells_and_reports_the_destination_result():
@@ -59,13 +67,15 @@ def test_crosswalk_follows_cells_and_reports_the_destination_result():
     f_dl = cg.donor_level(t, "fine", cg.GROUPS); c_dl = cg.donor_level(t, "coarse", cg.GROUPS)
     cw = cg.crosswalk(t, "fine", "coarse", f_dl, c_dl, cg.GROUPS)
     print(cw[["cells", "top_destination", "top_destination_share", "first_q", "dest_q"]])
-    assert cw.loc["X", "top_destination"] == "coarse_A" and cw.loc["Z", "top_destination"] == "coarse_B"
-    assert cw.loc["X", "top_destination_share"] == 1.0
+    assert_that(cw.loc["X", "top_destination"]).is_equal_to("coarse_A")
+    assert_that(cw.loc["Z", "top_destination"]).is_equal_to("coarse_B")
+    assert_that(cw.loc["X", "top_destination_share"]).is_equal_to(1.0)
     # merging X (rises with disease) with Y (falls) cancels: the coarse leaf shows no group difference
-    assert cw.loc["X", "first_q"] < 0.1 and cw.loc["X", "dest_q"] > 0.1
+    assert_that(cw.loc["X", "first_q"]).is_less_than(0.1)
+    assert_that(cw.loc["X", "dest_q"]).is_greater_than(0.1)
 
 
-def test_workbook_and_figure_are_written_and_readable():
+def test_tables_and_figure_are_written_and_readable():
     import tempfile
     t = _table(); results = {}
     for lab in ("fine", "coarse"):
@@ -73,14 +83,24 @@ def test_workbook_and_figure_are_written_and_readable():
         results[lab] = (t, counts, pct, enr, cg.donor_level(t, lab, cg.GROUPS))
     cw = cg.crosswalk(t, "fine", "coarse", results["fine"][4], results["coarse"][4], cg.GROUPS)
     with tempfile.TemporaryDirectory() as d:
-        xlsx, png = Path(d) / "o.xlsx", Path(d) / "o.png"
-        cg.write_workbook(xlsx, results, ["F", "C"], cw, ["note"])
+        out, png = Path(d) / "tables", Path(d) / "o.png"
+        out.mkdir()
+        cg.write_tables(out, results, ["F", "C"], cw, ["note"])
         cg.plot_enrichment(results, ["fine", "coarse"], png, {"W"})
-        sheets = pd.ExcelFile(xlsx).sheet_names
-        print(sheets)
-        assert sheets == ["README", "F_pct_of_type", "F_enrichment", "F_donor_level", "C_pct_of_type", "C_enrichment",
-                          "C_donor_level", "crosswalk"]
-        assert png.stat().st_size > 5000
+        files = sorted(f.name for f in out.iterdir())
+        print(files)
+        assert_that(files).is_equal_to(sorted([
+            "README.csv", "F_pct_of_type.csv", "F_enrichment.csv", "F_donor_level.csv", "C_pct_of_type.csv",
+            "C_enrichment.csv", "C_donor_level.csv", "crosswalk.csv"]))
+        assert_that(pd.read_csv(out / "README.csv")["README"].tolist()).is_equal_to(["note"])
+        expected = {"F_pct_of_type": results["fine"][2], "F_enrichment": results["fine"][3],
+                    "F_donor_level": results["fine"][4], "C_pct_of_type": results["coarse"][2],
+                    "C_enrichment": results["coarse"][3], "C_donor_level": results["coarse"][4], "crosswalk": cw}
+        for name, frame in expected.items():
+            back = pd.read_csv(out / f"{name}.csv", index_col=0)
+            assert_that(list(back.index)).is_equal_to(list(frame.index))
+            assert_that(list(back.columns)).is_equal_to(list(frame.columns))
+        assert_that(png.stat().st_size).is_greater_than(5000)
 
 
 def test_a_group_with_no_donors_left_is_blank_not_an_error():
@@ -88,8 +108,9 @@ def test_a_group_with_no_donors_left_is_blank_not_an_error():
     t = _table(); t = t[t.case_group != "AD+LATE SORL1"]
     dl = cg.donor_level(t, "fine", cg.GROUPS)
     print(dl[["mean_pct_AD+LATE SORL1", "p", "trend_rho"]])
-    assert dl["mean_pct_AD+LATE SORL1"].isna().all()
-    assert dl.loc["X", "q"] < 0.1 and dl.loc["X", "trend_rho"] > 0.5        # the other three groups still compare
+    assert_that(dl["mean_pct_AD+LATE SORL1"].isna().all()).is_true()
+    assert_that(dl.loc["X", "q"]).is_less_than(0.1)
+    assert_that(dl.loc["X", "trend_rho"]).is_greater_than(0.5)       # the other three groups still compare
 
 
 def test_collapse_merges_sink_leaves_and_leaves_others_alone(tmp_path=None):
@@ -99,8 +120,9 @@ def test_collapse_merges_sink_leaves_and_leaves_others_alone(tmp_path=None):
     t = _table()
     out = cg.collapse_labels(t["fine"], mapping)
     print(out.value_counts())
-    assert set(out.unique()) == {"XY", "Z", "W"} and (out == "XY").sum() == t["fine"].isin(["X", "Y"]).sum()
-    assert cg.collapse_labels(t["fine"], None).equals(t["fine"])
+    assert_that(set(out.unique())).is_equal_to({"XY", "Z", "W"})
+    assert_that(int((out == "XY").sum())).is_equal_to(int(t["fine"].isin(["X", "Y"]).sum()))
+    assert_that(cg.collapse_labels(t["fine"], None).equals(t["fine"])).is_true()
 
 
 V5_REFERENCE_DIR = Path(__file__).resolve().parents[2] / "reference"
@@ -112,26 +134,59 @@ def test_v5_maps_rename_excitatory_upper_at_both_levels():
         labels = pd.Series(["Excitatory_upper", "L2/3 neuron", "Endothelial"])
         out = cg.collapse_labels(labels, V5_REFERENCE_DIR / map_name)
         print(map_name, out.tolist())
-        assert out[0] == V5_RENAMED_LABEL
-        assert "Excitatory_upper" not in out.tolist()
+        assert_that(out[0]).is_equal_to(V5_RENAMED_LABEL)
+        assert_that(out.tolist()).does_not_contain("Excitatory_upper")
     parent = cg.collapse_labels(pd.Series(["L2/3 neuron"]), V5_REFERENCE_DIR / "sorl1_hierarchy_v5_parent.csv")
-    assert parent.tolist() == [V5_RENAMED_LABEL]
+    assert_that(parent.tolist()).is_equal_to([V5_RENAMED_LABEL])
     unchanged = cg.collapse_labels(pd.Series(["L2/3 neuron"]), V5_REFERENCE_DIR / "sorl1_hierarchy_v5_collapse.csv")
-    assert unchanged.tolist() == ["L2/3 neuron"]
+    assert_that(unchanged.tolist()).is_equal_to(["L2/3 neuron"])
 
 
 def test_named_letters_and_unknown_groups():
     names = Path("/tmp/_names_test.csv"); pd.DataFrame({"denovo_label": ["o"], "annotation": ["o - Oligodendrocyte"]}).to_csv(names, index=False)
     t = pd.DataFrame({"x": ["o", "Endothelial"]})
-    assert cg.apply_names(t, "x", names).tolist() == ["o - Oligodendrocyte", "Endothelial"]
-    assert cg.apply_names(t, "x", None).tolist() == ["o", "Endothelial"]
+    assert_that(cg.apply_names(t, "x", names).tolist()).is_equal_to(["o - Oligodendrocyte", "Endothelial"])
+    assert_that(cg.apply_names(t, "x", None).tolist()).is_equal_to(["o", "Endothelial"])
+
+
+@pytest.mark.parametrize("sheet_names, message", [
+    (["K21"], "--sheet-name was given 1 times but --label 2 times"),                  # B's tables would be dropped
+    (["K21", "K21", "K22"], "--sheet-name was given 3 times but --label 2 times"),
+    (["K21", "K21"], "--sheet-name values must be unique"),                           # B's tables would overwrite A's
+])
+def test_main_rejects_sheet_names_that_do_not_match_the_labels(sheet_names, message, tmp_path, monkeypatch, capsys):
+    """main() writes every table through zip(labels, prefixes), so a mismatched --sheet-name list must stop the run."""
+    labels = tmp_path / "cell_labels.csv"
+    _table().to_csv(labels, index=False)
+    out = tmp_path / "out"
+    argv = ["celltype_by_group.py", "--labels", str(labels), "--label", "fine", "--label", "coarse", "--out-dir", str(out)]
+    for name in sheet_names:
+        argv += ["--sheet-name", name]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exit_info:
+        cg.main()
+    assert_that(exit_info.value.code).is_equal_to(2)
+    assert_that(capsys.readouterr().err).contains(message)
+    assert_that(out.exists()).is_false()
+
+
+def test_main_writes_one_table_set_per_label_and_sheet_name(tmp_path, monkeypatch):
+    labels = tmp_path / "cell_labels.csv"
+    _table().to_csv(labels, index=False)
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["celltype_by_group.py", "--labels", str(labels), "--label", "fine", "--label", "coarse",
+                                      "--out-dir", str(out), "--sheet-name", "F", "--sheet-name", "C"])
+    cg.main()
+    assert_that(sorted(f.name for f in out.iterdir())).is_equal_to(sorted([
+        "README.csv", "F_pct_of_type.csv", "F_enrichment.csv", "F_donor_level.csv", "C_pct_of_type.csv",
+        "C_enrichment.csv", "C_donor_level.csv", "crosswalk.csv"]))
 
 
 if __name__ == "__main__":
     test_bh_matches_a_hand_computed_case()
     test_percentages_enrichment_and_donor_unit()
     test_crosswalk_follows_cells_and_reports_the_destination_result()
-    test_workbook_and_figure_are_written_and_readable()
+    test_tables_and_figure_are_written_and_readable()
     test_a_group_with_no_donors_left_is_blank_not_an_error()
     test_collapse_merges_sink_leaves_and_leaves_others_alone()
     test_v5_maps_rename_excitatory_upper_at_both_levels()
