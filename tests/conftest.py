@@ -20,6 +20,7 @@ import ipaddress
 import os
 import re
 import socket
+import sys
 import uuid
 from urllib.parse import urlparse
 
@@ -171,6 +172,9 @@ def load_script():
             if spec is None or spec.loader is None:
                 raise ImportError(f"cannot load {path}")
             module = importlib.util.module_from_spec(spec)
+            # Registered first, as a normal import would be: @dataclass looks its own
+            # module up in sys.modules (process-slide.py's SlideContext needs this).
+            sys.modules[name] = module
             spec.loader.exec_module(module)
             cache[relative_path] = module
         return cache[relative_path]
