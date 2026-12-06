@@ -1,0 +1,7 @@
+# Only `COPY napari-cosmx-fork/` and `COPY scripts/` take whole folders. Keep local build
+# leftovers out of them, so a local build reuses the same cached layers CI would.
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.venv
+**/.DS_Store
