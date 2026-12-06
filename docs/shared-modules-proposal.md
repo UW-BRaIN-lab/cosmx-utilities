@@ -1,7 +1,8 @@
-# Shared modules proposal: what could move into uv workspace packages
+# Architecture proposal: ports and adapters, and the shared modules they imply
 
-Status: proposal only. This document changes no code. The extraction itself waits until
-characterization tests cover the code involved (Phase 3). Surveyed at commit `6f43f6f`.
+Status: proposal only. This document changes no code. Each move waits until characterization tests
+cover the code involved. The duplicate inventory was surveyed at commit `6f43f6f`. The architecture
+sections (6-11) were surveyed at `53505c1`.
 
 Scope: `scripts/`, `pipeline/python/`, `pipeline/reference_builder/`, `util/`, `ec2/`, `fargate/`
 and `napari-cosmx-fork/`. SORL1-specific code is out of scope and left out. `util/` and `fargate/`
@@ -11,27 +12,43 @@ Locations are written `file:function Lstart-end`, with 1-based line numbers at `
 
 ## 1. Summary
 
-- **20 duplicate groups** were found. Three of them are already known and verified here: the colour
-  hash, the S3 prefix listers, and the cached S3 client. The other 17 are new. The largest are:
+- **Ports and adapters is the codebase's architecture.** Code becomes a module because it is domain
+  logic or an adapter, not only when it is reused (section 6):
+  - a pure domain core: the Napari metadata and colour rules, the label and ID rules, the Fargate
+    sizing rule, the `_SUCCESS`/code-version rule, and typing-call and profile semantics. It uses no
+    boto3, no file paths and no environment variables.
+  - small `typing.Protocol` ports that the core owns: `ObjectStore`, `TableSource`/`TableSink`,
+    `CountsMatrixSource`, `TypingResultSource`, `TaskLauncher` and `SecretsAndConfig`, plus
+    `SlideStore` for the viewer.
+  - driven adapters for S3 and Kopah, the local filesystem, h5/AnnData, CSV/Parquet, ECS/Fargate and
+    `.env` files.
+  - thin driving adapters: the `scripts/` CLIs, the Slurm/Apptainer stages and the Fargate worker.
+  - the napari-cosmx fork, treated as an external system behind an adapter and not refactored.
+- **20 duplicate groups** were found. They show where boundary code was copied, and they set the
+  order of the work. Three of them were already known and are verified here: the colour hash, the S3
+  prefix listers, and the cached S3 client. The other 17 are new. The largest are:
   - h5py string decoding: 10 local copies in 4 variants.
   - Readers of the InSituType result `.h5`: 11 sites.
   - The de novo label rule: 9 sites, with 4 different meanings.
   - Napari metadata constants: about 25 repeated definitions.
   - S3 sub-prefix listing: 7 copies.
-- **3 workspace packages** are proposed, plus two cleanups inside `pipeline/python/` that need no
-  package:
-  - `packages/cosmx-core` (`cosmx_core`): pure Python plus pandas. It holds the colour rule, the
-    Napari `_metadata.csv` conventions, the cell-ID formats and the de novo rule.
-  - `packages/cosmx-s3` (`cosmx_s3`): boto3. It holds client factories, prefix listing, object
-    helpers, and required-env/`.env` loading.
-  - `packages/cosmx-h5` (`cosmx_h5`): h5py. It holds string encode/decode, plus readers for the
-    typing-result, profiles and CSC-counts `.h5` formats.
+- **3 uv workspace members** are proposed, split by where their code may run (section 7):
+  - `packages/cosmx-core` (`cosmx_core`): the domain core and its ports. Runs everywhere.
+  - `packages/cosmx-adapters-files` (`cosmx_files`): local files, CSV/Parquet and the h5 formats.
+    Safe inside the Hyak containers.
+  - `packages/cosmx-adapters-aws` (`cosmx_aws`): S3/Kopah, ECS and `.env`. Never inside the
+    containers.
+  - A fourth, `cosmx-adapters-viewer`, comes with the viewer work.
 - **The main runtime constraint is the Hyak containers.** Slurm stages bind-mount only
   `${PIPELINE_DIR}` (`<repo>/pipeline`) into the containers. So anything under `<repo>/packages/` is
   invisible to `pipeline/python/` code today. Packages used by containerised pipeline code need one
-  infrastructure PR first (step 7 of the plan). Until then, pipeline-only helpers should keep using
+  infrastructure PR first (step 6 of the plan). Until then, pipeline-only helpers should keep using
   the sibling-module pattern that already works: `anchor_profiles.py`, `pseudobulk_core.py`,
   `plot_qc.py`, `fov_exclusions.py` and others.
+- **napari stays the primary viewer** (section 10). Its first milestone is desktop napari reading
+  stitched slides from S3 or Kopah. On-demand hosted napari on Amazon WorkSpaces Applications comes
+  later, to replace the always-on EC2 + NICE DCV viewer, which stays in use until then. Neuroglancer
+  is a secondary adapter whose second job is to keep the data contract free of napari assumptions.
 - **Several "duplicates" drifted on purpose, or have drifted in ways that matter scientifically.**
   The de novo rule, the colour hashes in the figure scripts, and the AtoMx slide walk are examples.
   Extracting these must keep each caller's current behaviour unless the user decides otherwise.
@@ -70,6 +87,11 @@ Read tool is denied for `*.py` here.
    - `Dockerfile`, `fargate/fargate-task-process-slide.json` and `ec2/ami_setup.sh`
    - the `.github/workflows` files
 6. **History.** `git log`/`git show` for why some copies exist, for example commit `9979ad7`.
+7. **Architecture pass (sections 6-11).** I read the launch, worker and viewer code the same way:
+   `scripts/process-slides.py`, `scripts/process-slide.py`, the fork's `gemini.py`, `pairing.py`
+   and stitching utilities, and the tests in `tests/s3/` and `tests/fargate/`. `git diff --stat
+   6f43f6f 53505c1` shows no production Python changed in between, so the section 4 line numbers
+   still hold.
 
 ## 3. How code reaches each runtime today
 
@@ -224,7 +246,7 @@ from the ambient shell first. A shared `load_env` must not quietly pick one rule
   (`"#" + md5(value)[:6]`), but a **different hash** from the Napari rule. They are used only when
   the metadata row has no `<col>_color` or `hex_color`. Calls: 1 and 2.
 
-As the brief says, these figure scripts intentionally use a plain hash without the legibility step.
+These figure scripts intentionally use a plain hash without the legibility step.
 Note that two of the three use md5, not DuckDB. Reusing `hash_color` there would change the
 fallback colours of those figures.
 
@@ -503,20 +525,241 @@ Leave them.
   `pipeline/python/flatfiles_to_anndata.py`: different inputs (MatrixMarket versus flat files),
   different outputs. Not duplicates.
 
-## 6. Proposed package layout
+## 6. Target architecture: ports and adapters
 
-All three packages go under `packages/<name>/` with a `src/<import_name>/` layout and a hatchling
-build backend, matching `napari-cosmx-fork`. Root `pyproject.toml` changes:
+### 6.1 The rule
+
+Until now, a helper became a module only when a second caller needed it. From here on, ports and
+adapters (hexagonal architecture) is the design rule. The question for any new or refactored code
+is which side of a boundary it sits on:
+
+- **Domain logic** goes in the core, even when it has one caller. The Fargate sizing threshold is
+  an example: one caller, but it is a rule about slides, not about ECS.
+- **Code that talks to a technology** (S3, ECS, h5py, the filesystem, environment variables) is an
+  adapter behind a port.
+- **Code that parses arguments and connects the two** is a driving adapter: an entrypoint.
+
+```
+driving adapters  ──►  core: domain + ports  ◄──  driven adapters
+scripts/ CLIs, Slurm stages,                       S3/Kopah, local files, h5/AnnData,
+the Fargate worker                                 CSV/Parquet, ECS/Fargate, .env
+```
+
+The core imports nothing from adapters. Adapters import the core's types. Entrypoints import both
+and wire them together.
+
+The duplicate inventory in section 4 still matters. It shows where boundary code was copied, and it
+sets the order of the work (section 11).
+
+Line numbers in sections 6-11 are 1-based at `53505c1`. No production Python changed between
+`6f43f6f` and `53505c1` (only tests did), so they agree with section 4.
+
+### 6.2 The domain core
+
+Pure Python: no boto3, no file paths, no environment variables. Data comes in and goes out as plain
+values, small dataclasses or pandas DataFrames.
+
+| Core module | The rule it holds | Where it lives today |
+|---|---|---|
+| `colors` | The label colour hash and the legibility step (D6). | `scripts/napari_colors.py` |
+| `napari_meta` | `_metadata.csv` column conventions, colour/label column pairing, the colour map and the colour precedence `<col>_color` → `hex_color` → generated (D7). | 9 Napari scripts, `generate-slide-metadata.py` |
+| `ids` | The pipeline cell ID `<slide>_F<fov>_C<cell>` and the Napari ID `c_<slide>_<fov>_<cell>` (D8). | the sites listed in D8 |
+| `labels` | The de novo rule `^[a-z]{1,2}$` (D9), only for the callers that use it today. | `pipeline/python/anchor_profiles.py` and the 4 identical copies |
+| `slides` | The AtoMx export layout (D5, as a function over a listing), the output-prefix rule and the transcript-file key. | `scripts/process-slides.py:Slide` L68-108, `scripts/process-slide.py:SlideContext` L37-72, both `discover_slides` |
+| `sizing` | The Fargate size for a slide: a compressed transcript file of 2.5 GB or more gets the largest profile (16 vCPU, 120 GB), anything smaller or unreadable keeps the task-definition default. Also the benchmark profiles. | `scripts/process-slides.py` `BENCHMARK_PROFILES` L40-45, `LARGE_SLIDE_CPU`/`LARGE_SLIDE_MEMORY` L51, `LARGE_SLIDE_TX_FILE_BYTES` L56, `auto_fargate_size` L378-391 |
+| `completion` | The `_SUCCESS` marker's content, and the skip rule: no marker means not done; an empty or unparsable marker means done (legacy); a recorded code version that differs from the expected one means not done; an unknown version on either side falls back to "done". | `scripts/process-slide.py:_write_success_marker` L706-728; `scripts/process-slides.py:read_success_marker` L241-254 and `is_already_processed` L257-279 |
+| `typing_results` | Typing-call semantics (`cell_id`, `cell_type`, optional or required `prob`) and the profile orientation and cast rules (D12, D13). | `pipeline/python/anchor_profiles.py` and the copies in D12 and D13 |
+| `fov_annotations` | FOV-sheet validation: the crosswalk join, refusing duplicate (slide, FOV) rows, Case and Block read as strings (D17, D20). | `pipeline/python/fov_annotations.py`, `fov_exclusions.py`, `scripts/add-annotations-to-napari-metadata.py` |
+| `ports` | The `typing.Protocol` ports of section 6.3. | new |
+| `testing` | An in-memory double for every port. | new |
+
+Notes on the core:
+
+- **DuckDB in `colors`.** The colour rule *is* DuckDB's `hash`, so `hash_color` keeps its lazy
+  `import duckdb` (`scripts/napari_colors.py` L69-78). It is an in-process calculation, not I/O, so
+  it may stay in the core, as an optional extra.
+- **Environment reads move out.** `expected_code_version` reads `COSMX_CODE_VERSION`
+  (`scripts/process-slides.py` L226-238). `code_version` reads `ECS_CONTAINER_METADATA_URI_V4` and
+  runs `git` (`scripts/process-slide.py` L675-703). Both belong in adapters. The core rule takes the
+  resulting version string as a value.
+- **A duplicated rule that drifted.** `Slide.output_prefix` says it must stay in sync with
+  `SlideContext.output_prefix`; `SlideContext` carries no such comment. They agree for the 5- and
+  6-level layouts they document. For deeper paths they don't: `Slide` takes the experiment from
+  `parts[1]` and `SlideContext` from `parts[-5]`. One core function removes the need for the comment. Which
+  reading is right for deeper paths is a question for the user, but no such layout is known today.
+- **Pipeline modules that are already domain-shaped** (`pseudobulk_core.py`, `fov_exclusions.py`,
+  the rules in `anchor_profiles.py`) are the pipeline's core today. They stay as `pipeline/python`
+  siblings until container delivery lands (section 7.3), then move into `cosmx-core`.
+
+### 6.3 Ports
+
+Ports belong to the core (`cosmx_core.ports`). They are `typing.Protocol` classes, kept small and
+named after what the core needs, not after boto3. No boto3 type appears in a signature: no
+`ClientError`, no `Bucket=`. The bucket, endpoint and credentials are fixed when an adapter is
+built.
+
+```python
+class ObjectStore(Protocol):
+    def list_children(self, prefix: str) -> list[str]: ...  # immediate sub-prefixes, every page (D1)
+    def get(self, key: str) -> bytes: ...
+    def put(self, key: str, data: bytes) -> None: ...
+    def exists(self, key: str) -> bool: ...                 # False only for "not found" (D3)
+    def size(self, key: str) -> int | None: ...             # None when absent
+
+class TableSource(Protocol):
+    def read_table(self, name: str) -> pd.DataFrame: ...
+
+class TableSink(Protocol):
+    def write_table(self, name: str, table: pd.DataFrame) -> None: ...
+
+class CountsMatrixSource(Protocol):
+    def read_counts(self) -> CountsMatrix: ...  # CSC genes x cells, gene names, cell IDs (D14)
+
+class TypingResultSource(Protocol):
+    def read_calls(self, *, prob: Literal["optional", "required"]) -> pd.DataFrame: ...  # D12
+    def read_profiles(self) -> Profiles: ...                                            # D13
+
+class TaskLauncher(Protocol):
+    def code_version(self) -> str: ...                         # "" when it cannot tell
+    def launch(self, request: LaunchRequest) -> str | None: ...  # task ID; None for a dry run
+
+class SecretsAndConfig(Protocol):
+    def require(self, name: str) -> str: ...
+    def get(self, name: str, default: str | None = None) -> str | None: ...
+```
+
+`CountsMatrix`, `Profiles` and `LaunchRequest` are small core dataclasses. A `LaunchRequest` holds
+the slide, its size (from `sizing`), whether to use Spot, and the worker flags.
+
+| Port | Driven adapters, and where they come from | Test double |
+|---|---|---|
+| `ObjectStore` | S3, for AWS and Kopah: the clients in `pipeline/python/_clients.py` (D2), plus the D1 listing and D3 object helpers. A local-filesystem store, where keys are paths under a root directory. | `MemoryObjectStore` |
+| `TableSource` / `TableSink` | CSV and Parquet, over an `ObjectStore` or a directory. The CSV reader takes the NA policy of ruling 2 as an explicit option. pandas today; Polars can replace it inside the adapter later. | a dict of DataFrames |
+| `CountsMatrixSource` | The stage-4a CSC counts `.h5` (D14). AnnData `.h5ad`, read backed. | an in-memory matrix |
+| `TypingResultSource` | The InSituType result `.h5` (D12, D13), the format written by R (section 7.4). | in-memory calls and profiles |
+| `TaskLauncher` | ECS/Fargate: `launch_fargate_task` L394-460, `_get_ecs` L285-289, and `expected_code_version` with `_registry_digest` L185-223 for `code_version()`. Local: `process_slide_local` L463-480 (today's `--local`). Later, AWS Batch. All in `scripts/process-slides.py`. Today's `--whatif` is not a third adapter: it is a dry run of either launcher (`launch_fargate_task` and `process_slide_local` each print instead of acting), so it becomes a `DryRun` wrapper around whichever launcher was built. | a recording launcher |
+| `SecretsAndConfig` | The environment plus a `.env` file (D4), with the precedence rule of ruling 3. One instance per `.env` file: `ec2/.env`, `fargate/.env`, `pipeline/.env`. | a dict |
+| `SlideStore` | A local directory, and fsspec for S3/Kopah. The viewer's port: section 10.2. | a local directory under `tmp_path` |
+
+Notes on the adapters:
+
+- **Kopah.** The S3 adapter is built from a boto3 client. For Kopah that is `make_kopah_client`
+  (`_clients.py` L42-58), which keeps path-style addressing and the `when_required` checksum
+  settings Ceph RGW needs. The six bare `boto3.client("s3")` calls and the two `_get_s3` caches (D2)
+  become one default-client factory.
+- **The ECS task-definition drift check** (`task_definition_drift` L336-364) is specific to ECS. It
+  stays a method of the ECS adapter, which the launcher CLI calls when it has built one. It is not
+  part of the port.
+- **AWS Batch** is a future `TaskLauncher` adapter: Fargate Spot first, an on-demand fallback, and
+  retries on Spot interruptions. It sits behind the same port. It is not designed here.
+- **Cost tags are set by launch adapters.** `Project=cosmx-analytics` (`ec2/_common.py:PROJECT_TAG`
+  L14) and `Purpose` are already set on EC2 instances (`ec2/start_ec2.py` L329-330). `run_task`
+  sends no tags today. The ECS adapter, and later the Batch adapter, would add `Project`, `Purpose`,
+  `study` (from the slide's path) and `user`. The core never sees tags.
+- **Bulk transfer stays a tool.** The worker downloads and uploads whole slide directories with
+  `aws s3 sync` (`scripts/process-slide.py:s3_sync` L213-231), and Hyak hosts use `s5cmd`. A
+  per-object port would be slower. These stay as adapter functions, not port methods.
+- **The DuckDB S3 secret** (`_duckdb_create_s3_secret`, section 4.1) is part of building the S3
+  adapter. It needs no port.
+
+### 6.4 Driving adapters
+
+The entrypoints are thin. Each one parses its arguments, builds its adapters, calls the core and
+reports the result. Reporting stays `print(..., file=sys.stderr)` and `sys.exit` (section 5).
+
+- the `scripts/*.py` CLIs, including the launcher `scripts/process-slides.py` and the Fargate worker
+  `scripts/process-slide.py`
+- the `pipeline/python/*.py` stages, run inside Apptainer by `pipeline/slurm/*.sh`
+- `ec2/*.py`, and `ec2/open-napari-slides.sh` for the viewer
+
+For example, `process-slides.py` after its move would read roughly like this (illustrative only):
+
+```python
+config = DotenvConfig(ENV_PATH)
+store = S3ObjectStore(default_client(), bucket)
+launcher = LocalTaskLauncher() if args.local else EcsTaskLauncher.from_config(config)
+if args.whatif:
+    launcher = DryRun(launcher)                                   # prints, launches nothing
+expected = launcher.code_version()
+for slide in discover_slides(store, prefix):                      # core: slides
+    if args.skip and is_already_processed(read_marker(store, slide), expected):  # core: completion
+        continue
+    size = fargate_size(store.size(slide.tx_file_key))            # core: sizing
+    launcher.launch(LaunchRequest(slide, size, spot=args.spot, flags=worker_flags(args)))
+```
+
+The hyphenated script names stay: they are entrypoints, not modules. The `importlib` loading of one
+script by another (section 3) goes away, because the shared code moves into the core.
+`worker_flags` (L292-312) stays in the launcher CLI. It maps CLI arguments onto the worker's CLI,
+which is a driving-side job, and the Fargate and local launchers already share it.
+
+### 6.5 The napari-cosmx fork
+
+The fork is an external system behind an adapter. Its code is not refactored. It is upstream code
+under the Bruker (NanoString) non-commercial licence (`napari-cosmx-fork/LICENSE`), and changes to it
+are hard to send upstream.
+
+- Our code reaches the fork in two places, and those call sites are the adapter:
+  - its CLIs, which the worker runs: `stitch-images` (`scripts/process-slide.py:stitch_images`
+    L578-599) and `read-targets` (`read_targets` L605-611);
+  - `Gemini`, the viewer.
+- The fork never imports `cosmx-core`. Protocols are structural, so an object can satisfy a port
+  without importing it.
+- The fork's `_colors.py` stays as it is. It drives the viewer's colour-by menus, and its fallback
+  is napari's `label_colormap`, not the hash.
+- **How far the fork may change is one open decision** (section 9, item 7). It covers two possible
+  changes, both in `Gemini` (section 10.2):
+  - a narrow I/O seam so that it reads through a `SlideStore`: a small, contained patch, small
+    enough to offer upstream. A mounted bucket would avoid it.
+  - a larger change to read transcripts from Parquet instead of vaex. That touches the transcript
+    loader and the code that queries it, not just I/O.
+
+  Until that ruling, neither change is made, and the viewer keeps reading today's format.
+
+### 6.6 Ports considered and skipped
+
+The rule is: don't add a port that has only one adapter and no test double.
+
+- **EC2 instance control** (`ec2/start_ec2.py`, `ec2/create_ami.py`). One adapter, and no core rule
+  needs a double. It stays as boto3 calls in the driving scripts. Revisit when hosted napari
+  (section 10.3) adds a second way to give someone a viewer. A `ViewerHost` port with EC2 and
+  WorkSpaces Applications adapters would then earn its place.
+- **The worker's own code version** (`code_version`, L675-703). The worker reads it from the ECS
+  metadata endpoint, or from `git` when run locally. The core needs only the resulting string, so it
+  takes a value, not a port.
+- **`ViewerSession`.** Deferred: section 10.6.
+- **Logging, CLI parsing and plotting.** These are driving-side concerns (section 5).
+- **Bulk sync.** See section 6.3.
+- **A general AnnData port.** anndata is already the abstraction (section 5). Only
+  `CountsMatrixSource` wraps it, where the core needs counts.
+
+### 6.7 Python idiom, kept light
+
+- Ports are `typing.Protocol` classes. No abstract base-class hierarchies, no DI framework, no
+  registries.
+- Adapters are plain classes whose constructors take their configuration: a client and a bucket, or
+  a root directory.
+- Each entrypoint wires its adapters explicitly, in a few lines of constructor calls.
+- Core functions take values where they can, such as a marker dict or a byte count. A core function
+  takes a port only when it must decide *what* to fetch.
+- Core tests never mock boto3.
+
+## 7. Packages and runtime
+
+### 7.1 Workspace members
+
+All members go under `packages/<name>/`, with a `src/<import_name>/` layout and a hatchling build
+backend, matching `napari-cosmx-fork`. Root `pyproject.toml` changes:
 
 ```toml
 [project]
-dependencies = [ ..., "cosmx-core", "cosmx-s3", "cosmx-h5" ]
+dependencies = [ ..., "cosmx-core", "cosmx-adapters-files", "cosmx-adapters-aws" ]
 
 [tool.uv.sources]
 napari-cosmx-fork = { workspace = true }
 cosmx-core = { workspace = true }
-cosmx-s3 = { workspace = true }
-cosmx-h5 = { workspace = true }
+cosmx-adapters-files = { workspace = true }
+cosmx-adapters-aws = { workspace = true }
 
 [tool.uv.workspace]
 members = ["napari-cosmx-fork", "packages/*"]
@@ -526,27 +769,25 @@ Plain `uv sync` installs a workspace member only when the root depends on it, so
 package in `[project].dependencies` is what makes `uv sync` install them. Without that you would
 need `--all-packages`.
 
-| Package | Import | Contents (from groups) | Runtime deps | Consumers |
+| Package | Import | Contents | Runtime deps | Where it runs |
 |---|---|---|---|---|
-| `packages/cosmx-core` | `cosmx_core` | `colors`: today's `napari_colors.py` verbatim (D6), keeping the lazy duckdb import in `hash_color`. `napari_meta`: the D7 constants, `color_column()`, `label_column_for()`, `color_map(values)`, and later a `read_metadata()`/`write_metadata()` pair once the NA policy is decided. `ids`: the D8 regexes and builders for the pipeline cell ID and the Napari ID. `labels`: the `^[a-z]{1,2}$` de novo rule (D9), only for callers that already use it. Later, `fov_annotations`: the shared loader core of D17. | pandas; duckdb as an optional extra (`cosmx-core[hash]`) | 9 Napari scripts plus `generate-slide-metadata`, `cell-type-sankey` and `plot_celltype_umap`. Later, the pipeline modules of D8, D9 and D17. |
-| `packages/cosmx-s3` | `cosmx_s3` | `clients`: `make_source_client`, `make_kopah_client` (moved from `_clients.py`) and a cached `default_client()` (D2). `listing`: a paginated `list_subprefixes(s3, bucket, prefix, full=False)` (D1). `objects`: `exists()` with the `head_size` 404-only rule, `head_size()`, `download()`, `read_bytes()`, `parse_s3_uri()` (D3). `env`: `require_env(name, hint)` and `load_env(path, protect=...)` (D4). Later, `atomx`: the export walk (D5). | boto3, botocore, python-dotenv | S3 figure scripts, `generate-slide-metadata`, `process-slide(s)`, `diagnose-cell-typing`, `atomx-leiden-typing-crosstab`, `build_manifest.py`, `migrate_s3_to_kopah.py`, `ec2/*.py`. **Not** needed inside containers. |
-| `packages/cosmx-h5` | `cosmx_h5` | `strings`: `decode()` and `write_strings()` (D10, D11). `typing`: `read_calls(path, prob="optional"\|"required")`, documenting the format contract shared with `insitutype_typing.R` and `labels-csv-to-typing-h5.py` (D12). `profiles`: `read_profiles()` (D13). `counts`: `read_csc_counts()` (D14). | h5py, numpy, pandas, scipy (unpinned) | `pipeline/python` (rapids and insitucnv containers), `celltypes-to-napari-metadata`, `validate-napari-anchor-metadata`, `labels-csv-to-typing-h5`, `anchor-slide-abundance` |
+| `packages/cosmx-core` | `cosmx_core` | The domain modules, `ports` and `testing` (sections 6.2 and 6.3). | pandas, numpy; duckdb as an optional extra (`cosmx-core[hash]`) | everywhere, including both Hyak containers |
+| `packages/cosmx-adapters-files` | `cosmx_files` | The local-filesystem `ObjectStore`, CSV and Parquet tables, h5 string encode/decode (D10, D11), and the typing-result, profile and CSC-counts readers (D12-D14). | h5py, numpy, pandas, scipy; pyarrow and anndata imported lazily | everywhere, including both Hyak containers |
+| `packages/cosmx-adapters-aws` | `cosmx_aws` | The S3 `ObjectStore` (AWS and Kopah), the ECS `TaskLauncher`, the `.env` config and the DuckDB S3 secret. | boto3, botocore, python-dotenv | local, login node, Fargate, EC2. **Never in containers.** |
+| `packages/cosmx-adapters-viewer` (later) | `cosmx_viewer` | The `SlideStore` adapters, the slide-data-contract writer and the Neuroglancer state generator (section 10). | fsspec, s3fs, neuroglancer | desktops, hosted napari, the Fargate worker. Never in containers. |
 
-Not packaged, but tidied inside `pipeline/python/` as sibling modules (they work in containers
-today):
-- D15: `diagnose_denovo_components` imports from `pseudobulk_core`.
-- D16: `read_reference_types` moves to one insitucnv sibling, for example
-  `insitucnv_common.py`. Note that `insitucnv_hybrid_continuum.py`, `insitucnv_edge_vs_bulk.py`,
-  `insitucnv_lowsignal_diagnostics.py` and `compare_rescue.py` already import from
-  `compare_insitucnv_groups.py`.
-- D20: `flatfiles_to_anndata.apply_fov_annotations` takes the column constants (and possibly the
-  read) from `fov_exclusions`.
+The distribution and import names differ on purpose. The distribution name says which layer a
+package is (`cosmx-adapters-files`), and the import name stays short at every call site
+(`cosmx_files`).
 
-The `napari-cosmx-fork` stays as it is:
-- Its `_colors.py` is about viewer colour-by menus, and its fallback is napari's `label_colormap`,
-  not the hash.
-- Making the fork depend on `cosmx-core` would add a dependency to a separately licensed package
-  (Bruker non-commercial) for the sake of one constant.
+**Why split this way.** The split follows where code may run, which follows from its dependencies.
+The boundary that matters most is the Hyak containers:
+- Only `cosmx-core/src` and `cosmx-adapters-files/src` go on a container's `PYTHONPATH`
+  (section 7.3), so nothing there can import boto3 by accident.
+- One package per adapter would mean eight or so members, eight `pyproject.toml` files and longer
+  `PYTHONPATH` lists, for no runtime gain.
+- A single `cosmx-adapters` package with extras doesn't work for the containers. They load code from
+  `PYTHONPATH`, not through pip, so extras can't keep a boto3-importing module off the path.
 
 **How the hyphenated scripts import a package.** The script files keep their hyphenated names and
 replace `sys.path.insert(...)` / `importlib` loading with a plain `from cosmx_core.colors import
@@ -563,11 +804,14 @@ During the transition, `scripts/napari_colors.py` stays as a one-line re-export 
 - `scripts/tests/test_napari_colors.py`
 - `scripts/tests/test_rename_napari_label.py`, which loads `napari_colors.py` by path
 
+`pipeline/python/_clients.py` likewise stays as a shim while `build_manifest.py` and
+`migrate_s3_to_kopah.py` import it as a sibling.
+
 **`requires-python`.** uv locks a workspace for the **intersection** of all members'
 `requires-python`. Three consequences:
 - Members that declare `>=3.10` narrow the lock from today's `>=3.8,<3.11` to `>=3.10,<3.11`. That
   matches what actually runs (`.python-version`, the Docker base, the rapids SIF). It would also make
-  the `python_version >= '3.10'` marker that Task 12 adds to `testcontainers-floci` redundant.
+  the `python_version >= '3.10'` marker on `testcontainers-floci` in the `dev` group redundant.
 - Declaring `>=3.8` instead means writing 3.8-compatible code (`from __future__ import annotations`).
   Much of `pipeline/python` would already fail that, because it uses `list[str] | None` at runtime.
 - Either way, members must **not** copy the root's `<3.11` upper bound, because the insitucnv
@@ -575,47 +819,95 @@ During the transition, `scripts/napari_colors.py` stays as a one-line re-export 
 
 The choice is the user's (section 9).
 
-## 7. Runtime constraints per package
+### 7.2 How each package reaches each runtime
 
 | Package | Local (`uv sync`) | Fargate (`Dockerfile`) | EC2 AMI | Hyak host (`uv run --no-project`) | Hyak containers (rapids / insitucnv) |
 |---|---|---|---|---|---|
-| `cosmx-core` | automatic, as a root dependency | Add `COPY packages/ ./packages/` **before** `uv sync --frozen` in the `base` stage (after L20-21): `uv sync` fails if a member is missing. The `gui` stage's `uv pip install -e ".[gui]"` should resolve the workspace sources from the same copy, because `uv pip` honours `tool.uv.sources` unless given `--no-sources`. That is unverified here: CI's docker build and smoke test (since `6f43f6f`) is where to confirm it. | automatic: `git clone` plus `uv sync` | stage 87: add `--with "${REPO_DIR}/packages/cosmx-core"` to `UV_DEPS`, or switch to `uv run --project`. Until then, the shim keeps the old import working. | **Importable but not fully usable.** Neither SIF has duckdb, so `hash_color` cannot run there. `plot_celltype_umap` already falls back to tab20, or uses `--color-table` (commit `779bdd6`). Making the hash work in containers needs duckdb in the lock or a container rebuild. The pure-Python parts (`ids`, `labels`, `napari_meta`) work once the container-delivery step lands. |
-| `cosmx-s3` | automatic | same `COPY packages/` | automatic (only `ec2/*.py` need it, and they run on the operator's machine) | not needed | **Not shipped.** Containers never call S3: stages stage data with `s5cmd` on the host before `apptainer exec`. |
-| `cosmx-h5` | automatic | same `COPY packages/` (only if a Fargate script uses it; none does today) | automatic | stage 87 needs it once `celltypes-to-napari-metadata` uses it: add a `--with` as above | **Needs the container-delivery step.** Two constraints apply. First, the code must run under numpy 1.x (local, pinned `<2`) and numpy 2.x (rapids 2.0.2, insitucnv 2.2.6). Second, it must run on Python 3.10 and 3.11. |
+| `cosmx-core` | automatic, as a root dependency | Add `COPY packages/ ./packages/` **before** `uv sync --frozen`, in the `base` stage after L20-21: `uv sync` fails if a member is missing. The `gui` stage's `uv pip install -e ".[gui]"` should resolve the workspace sources from the same copy, because `uv pip` honours `tool.uv.sources` unless given `--no-sources`. That is unverified: the CI docker build and smoke test is where to confirm it. | automatic: `git clone` plus `uv sync` (`ec2/ami_setup.sh` L187, L193) | stage 87: add `--with "${REPO_DIR}/packages/cosmx-core"` to `UV_DEPS`, or switch to `uv run --project`. Until then, the shim keeps the old import working. | **Importable, but the hash can't run.** Neither SIF has duckdb, so `hash_color` cannot run there. `plot_celltype_umap` already falls back to tab20, or uses `--color-table` (commit `779bdd6`). Making the hash work in containers needs duckdb in the lock or a container rebuild. The rest of the core works once container delivery lands (section 7.3). |
+| `cosmx-adapters-files` | automatic | same `COPY packages/` | automatic | stage 87 needs it once `celltypes-to-napari-metadata` uses it: add a `--with` as above | **Needs container delivery.** Two constraints apply. First, the code must run under numpy 1.x (local, pinned `<2`) and numpy 2.x (rapids 2.0.2, insitucnv 2.2.6). Second, it must run on Python 3.10 and 3.11. |
+| `cosmx-adapters-aws` | automatic | same `COPY packages/` | automatic (only `ec2/*.py` need it, and they run on the operator's machine) | not needed | **Not shipped.** Containers never call S3: stages stage data with `s5cmd` on the host before `apptainer exec`. |
+| `cosmx-adapters-viewer` | automatic, once added | same `COPY packages/`, once the worker writes the data contract | automatic | not needed | not shipped |
 
-**Container delivery (plan step 7).** Pick one mechanism and apply it to every stage that runs
-Python.
+### 7.3 Container delivery
+
+Pick one mechanism and apply it to every stage that runs Python.
 
 - **Recommended: bind the packages and set `PYTHONPATH`.** Add a sourced helper, for example
   `pipeline/slurm/_apptainer_args.sh`, that emits `--bind "${REPO_DIR}/packages:${REPO_DIR}/packages"`
-  and `--env "PYTHONPATH=${REPO_DIR}/packages/cosmx-h5/src:${REPO_DIR}/packages/cosmx-core/src"`.
+  and `--env "PYTHONPATH=${REPO_DIR}/packages/cosmx-adapters-files/src:${REPO_DIR}/packages/cosmx-core/src"`.
   This keeps today's model: code comes from the checkout and the SIF is only the environment.
   - `insitucnv.def`'s `%environment` already **prepends** to an incoming `PYTHONPATH`
     (`export PYTHONPATH=/opt/InSituCNV-manuscript:${PYTHONPATH:-}`), and rapids does not touch it, so
     both are compatible.
   - The packages are not pip-installed, so their declared dependencies don't matter in the
     container. What matters is that every import is satisfied by the SIF. h5py, numpy, pandas and
-    scipy are present in both. duckdb and boto3 are not, which is why `cosmx-s3` stays out and
-    `hash_color` keeps its lazy import.
+    scipy are present in both. duckdb is not, which is why `hash_color` keeps its lazy import. boto3
+    imports live only in `cosmx-adapters-aws`, which is never on this path.
 - **Rejected: bake the packages into the SIF** with `%files` plus `uv pip install --no-deps`. That
-  freezes shared code at image build time, so `pipeline/python` (from the checkout) and
-  `cosmx_h5` (from the image) could drift apart without anyone noticing. Every change would also
-  need a rebuild of the multi-GB rapids image.
+  freezes shared code at image build time, so `pipeline/python` (from the checkout) and the packages
+  (from the image) could drift apart without anyone noticing. Every change would also need a rebuild
+  of the multi-GB rapids image.
 - **Fallback: keep pipeline-only helpers as `pipeline/python` siblings.** This is valid for D15 and
   D16 and needs no infrastructure. For D10-D14 it would leave the `scripts/` consumers with their own
   copies.
 
 **What can't be shared because of the runtimes:**
 - **The DuckDB colour hash inside the containers.** Neither SIF has duckdb, as noted above.
-- **The `.env` rules.** The Bash and Python loaders treat protected names differently (D4). A shared
-  Python `load_env` can copy `_load_env.sh`'s rule, but it can't share code with it.
-- **The R side of the typing `.h5` contract** (`pipeline/R/insitutype_typing.R`). Python packages
-  can't share code with R. The contract can only be documented and tested from both sides.
-- **Anything needing the fork's GUI extras.** Nothing proposed here does.
+- **The `.env` rules.** The Bash and Python loaders treat protected names differently (D4). The
+  Python `.env` adapter can copy `_load_env.sh`'s rule, but it can't share code with it.
+- **Anything needing the fork's GUI extras.** Nothing proposed here does, except the later viewer
+  adapters, which never run on Hyak.
 
-## 8. Test coverage per candidate
+### 7.4 R code and its file contracts
 
-"Covered (Floci)" means the planned S3 integration tests (Task 12) will exercise it directly.
+R code in `pipeline/R/` stays out of scope. Python can't share code with R, but the files they
+exchange are contracts, and on the Python side each contract becomes a port with one adapter that
+owns the format:
+
+- **Typing results, written by R, read by Python.** `pipeline/R/insitutype_typing.R` writes
+  `/cell_id`, `/cell_type`, `/prob` and `/profiles`. `scripts/labels-csv-to-typing-h5.py` writes the
+  same format. On the Python side this is `TypingResultSource`, and its h5 adapter becomes the only
+  Python reader of the format (D12, D13).
+- **Stage-4a counts, written by Python, read by R.** `prep_insitutype_anchor.py` and
+  `prep_insitutype_inputs.py` write a CSC counts `.h5` (`/counts`, `/genes`, `/cell_id`, `/neg`),
+  which `pipeline/R/read_anchor_h5.R` reads. On the Python side this is `CountsMatrixSource` (D14)
+  plus the matching writer (D11).
+
+The adapter module's docstring documents each format in one place. A contract test writes with one
+side and reads with the other. One exists already: `scripts/tests/test_labels_csv_to_typing_h5.py`
+checks the typing file against `anchor_profiles.read_cell_calls` and against the Napari consumer.
+Add an R-written fixture when CI has an R runtime.
+
+## 8. Testing strategy
+
+- **Core tests** use the in-memory doubles from `cosmx_core.testing`, or local adapters on
+  `tmp_path`. They need no containers and no network, so they run in the default `pytest` everywhere,
+  Hyak login nodes included.
+- **One adapter contract-test suite per port**, parametrized over that port's adapters. For
+  `ObjectStore` it runs against the memory store, the local store and the S3 adapter on Floci, with
+  both an AWS-style and a Kopah-style client. It reuses the Floci fixtures in `tests/conftest.py`
+  (`floci`, `s3_client`, `bucket`) and their rule: skip with "no container runtime" unless
+  `COSMX_REQUIRE_CONTAINERS=1`. The behaviours the `tests/s3/` tests already pin carry over: listing
+  only immediate children, missing keys, and the ranged read in `read_gz_header`.
+- **The ECS `TaskLauncher` adapter's tests are the existing Stubber tests** in
+  `tests/fargate/test_process_slides_launch.py`: for example
+  `test_on_demand_launch_sends_the_exact_run_task_request`,
+  `test_spot_launch_uses_the_fargate_spot_provider_and_no_launch_type`,
+  `test_cpu_and_memory_overrides_are_sent_only_when_given`, and the drift and code-version tests. The
+  same file's `_SUCCESS` and transcript-size tests split in two. The decision rules become core tests
+  with no container (for example `test_legacy_empty_marker_counts_as_processed`). The S3 reads they
+  depend on are covered by the `ObjectStore` contract suite.
+- **The worker end to end.** `tests/fargate/test_worker_image.py` stays the one test of the worker
+  image against Floci. It checks the output layout (`images/`, `targets.hdf5`, `_metadata.csv`,
+  `_SUCCESS`), which is also the starting point for the slide data contract (section 10.4).
+- **File-format contracts**: the typing `.h5` and counts `.h5` (section 7.4), `_metadata.csv`
+  (through the subprocess tests in the table below), and later the slide data contract.
+- **Characterization tests come before each move.** The table below lists, per duplicate group,
+  what exists and what has to be written first.
+
+### 8.1 Coverage per duplicate group
+
+"Covered (Floci)" means a test in `tests/s3/` exercises it directly.
 
 | Group | Existing tests that exercise it | Needs characterization tests first |
 |---|---|---|
@@ -638,6 +930,12 @@ Python.
 | D17 FOV annotations | `test_fov_annotations.py`, `test_fov_annotations_sme_rulings.py`, `test_fov_annotations_numeric_region.py`, `test_add_annotations_to_napari_metadata.py` (11 subprocess tests) | a numeric-Case-with-blank case through `add-annotations`, to pin the dtype drift |
 | D20 SME FOV sheet | `test_fov_exclusions.py`, `test_qc_by_region.py` | `flatfiles_to_anndata:apply_fov_annotations` has no test |
 
+The launch rules that section 6.2 adds to the core are mostly pinned already.
+`tests/fargate/test_process_slides_launch.py` covers `sizing`, `completion` and the launch request.
+`scripts/tests/test_process_slides.py` covers `Slide.tx_file_key`, and the two `tests/fargate`
+files check `output_prefix` for one 5-level path. The AtoMx walk has no test (the D5 row), and
+neither does `output_prefix` for 6-level or deeper paths.
+
 ## 9. Decisions needed from the user before extraction
 
 1. **The de novo rule (D9).** Keep the four meanings (recommended: extract only the identical
@@ -651,84 +949,323 @@ Python.
 4. **Fallback colours in the figure scripts (D6).** Keep md5 in `cell-type-histograms` and
    `compare-cell-typing`, or switch them to `hash_color`. `cell-type-sankey` can move to `hash_color`
    with no output change.
-5. **`requires-python` for the members** (section 6): `>=3.10` (recommended) or `>=3.8`.
+5. **`requires-python` for the members** (section 7.1): `>=3.10` (recommended) or `>=3.8`.
 6. **Pagination (D1).** The shared lister paginates, so callers that stop at 1,000 today would start
    seeing everything. This is almost certainly the intended behaviour, but it is a change.
+7. **How far the fork may change (sections 6.5 and 10.2).** Two possible changes, both in `Gemini`:
+   - **The `SlideStore` seam.** Accept a narrow patch in the fork so `Gemini` reads through a
+     `SlideStore`, or keep the fork untouched and reach S3/Kopah through a mounted filesystem.
+   - **Transcripts from Parquet.** A larger change: replace vaex in the transcript loader
+     (`_load_targets`: `vaex.open` L213, `vaex.from_pandas` L223, called at L146) and in the code
+     that queries it (the vaex join in `cell_target_count` L943, and `category_labels` in `genes`
+     and `plot_transcripts`). Without it, the worker can still write Parquet, but napari keeps
+     reading `targets.hdf5` through vaex.
+8. **The output prefix for deeper paths (section 6.2).** `Slide` and `SlideContext` disagree beyond
+   six path levels. Pick one reading when the rule moves to the core.
+9. **The shape of the slide data contract (section 10.4).** Plain OME-NGFF plus a cell table, or a
+   SpatialData store.
 
-## 10. Ordered extraction plan
+## 10. The viewer port and the slide data contract
 
-Each step is one PR. The order is smallest, best-covered and most-duplicated first. Steps 1-6 need
-no change to the Hyak containers. Every step keeps current behaviour unless a section-9 ruling says
-otherwise.
+### 10.1 Priorities
 
-1. **D15, pseudobulk dedupe (in-tree, no package).** `diagnose_denovo_components.py` imports
-   `log_normalize`, `onehot` and `group_means` from `pseudobulk_core`. It removes 3 copies and is
-   fully covered (3 test files). It runs in the same rapids container and the import pattern already
-   works there. *Why first:* it is the smallest step, it is covered, and it has no infrastructure
-   risk.
-2. **Scaffold `cosmx-core`, and move `colors` (D6).**
-   - Create the workspace member, then add the root dependency, the workspace source and the
-     members glob.
-   - Add `COPY packages/ ./packages/` to the `Dockerfile`, and `--with` in `87_napari_metadata.sh`.
-   - Move `napari_colors.py` verbatim. The old file becomes a re-export shim.
-   - Point `cell-type-sankey` at `hash_color`.
+**napari is the primary viewer adapter**, because the scientists know it well. There are two ways
+to deliver it:
 
-   It is covered by 6 test files, and the docker smoke test checks the image change. *Why second:*
-   it builds the packaging scaffolding on the best-tested code, with output unchanged.
-3. **`cosmx_core.napari_meta` (D7 constants and colour-map helper).** Re-point the 9 Napari scripts
-   and `generate-slide-metadata`. Drop their `sys.path.insert` lines and the `importlib` writer-load
-   in `validate-napari-anchor-metadata`, which still needs `load_fov_table` until step 12, so keep
-   that part. Leave each script's `read_csv` options alone until ruling 2. About 25 constant
-   definitions and 3 colour-map copies go. It is covered by the end-to-end subprocess tests. *Why
-   here:* this is the most duplicated, and its coverage is behavioural.
-4. **`cosmx-s3`, part 1: clients and listing for the Floci-covered callers (D1, D2, D3).** Move
-   `_clients.py` into `cosmx_s3.clients`, keeping `pipeline/python/_clients.py` as a shim because
-   `build_manifest.py` and `migrate_s3_to_kopah.py` import it as a sibling. Add the paginated
-   `list_subprefixes`, `exists` and `download`. Re-point `generate-slide-metadata`, `cell-type-sankey`
-   and `process-slides`. **Requires Task 12 (Floci) to have landed**, and ruling 6.
-5. **`cosmx-s3`, part 2: the remaining S3 callers.**
-   - First add Floci characterization tests for `cell-type-histograms:list_slides`, `process-slide`,
-     `diagnose-cell-typing`, `compare-cell-typing`, `atomx-leiden-typing-crosstab` and
-     `build_manifest:_list_subprefixes`.
-   - Then re-point them and replace the six bare `boto3.client("s3")` calls with
-     `default_client()`.
-6. **`cosmx_s3.env` (D4).** First add characterization tests for the five `load_dotenv` sites, the
-   three `env` helpers, and ambient-versus-`.env` precedence. Then extract `require_env(name, hint)`
-   and `load_env(path)` with the **current** rule, unless ruling 3 changes it.
-7. **Container delivery (infrastructure only, no code moves).**
+1. **Desktop napari reading S3 or Kopah directly** (section 10.2). This is likely the first viewer
+   milestone, before any browser viewer.
+2. **On-demand hosted napari** for people without a capable desktop (section 10.3). It would
+   replace the always-on NICE DCV EC2 instance.
+
+Today's EC2 + NICE DCV path (`ec2/start_ec2.py`, `ec2/ami_setup.sh`, `ec2/open-napari-slides.sh`)
+stays in use until hosted napari has been piloted.
+
+**Neuroglancer is a secondary adapter** (section 10.5). It is a curiosity worth exploring. It is
+also the enforcement mechanism: a second, very different viewer keeps the viewer port and the data
+contract free of napari assumptions. It is not the default viewer.
+
+BigDataViewer isn't a goal. The longer-term aim is to make a move off the EC2 GUI-over-DCV setup
+easy, towards a client/server or browser viewer that needs no remote desktop. Don't run napari on
+Fargate: Fargate has no GPU.
+
+### 10.2 First milestone: desktop napari reading S3/Kopah
+
+No DCV, and no format change at first. napari runs on the scientist's own machine, and a
+`SlideStore` port is added, with local and fsspec/S3 adapters, behind the fork's `Gemini`:
+
+```python
+class SlideStore(Protocol):
+    def exists(self, relpath: str) -> bool: ...
+    def glob(self, pattern: str) -> list[str]: ...
+    def zarr_store(self, relpath: str) -> MutableMapping: ...  # for zarr.open and da.from_zarr
+    def local_copy(self, relpath: str) -> str: ...            # a cached local path, for whole-file reads
+```
+
+**Where `Gemini` is bound to local paths.** These are the sites in
+`napari-cosmx-fork/src/napari_cosmx/gemini.py`, L86-715, with what each data piece needs:
+
+| Data piece | Sites | What reading it remotely needs |
+|---|---|---|
+| The slide folder | `os.path.exists(path)` L86; `os.walk` to find a `.h5ad` L97; `os.path.exists(".../images")` L104 | `SlideStore.exists` and `glob` |
+| zarr images and labels | `zarr.open(".../images", mode='r+')` L105; `da.from_zarr` on local paths in `omero` L464, `add_channel` L529, `add_composite` L582, `add_protein` L624, `add_segmentation` L675 and `add_cell_labels` L715 | S3-friendly through fsspec as they are: each chunk is one object. Change `r+` to `r` for remote. `r+` is there because `_update_omero_metadata` (L484-486) writes contrast and colour changes back into the zarr attributes. Remotely, keep those edits in memory, or the viewer would need write access to the bucket. |
+| h5ad | `ad.read_h5ad` L95, L103 | A whole-file read. The options are a local cache (`SlideStore.local_copy`) or AnnData-Zarr, which can be read lazily. The worker's output has no `.h5ad` today, so this matters only for slides that have one. |
+| `targets.hdf5` transcripts | `_load_targets` L207-231: `os.path.exists` L209, `vaex.open` L213 | HDF5 over S3 is poor. A whole-file local cache (`SlideStore.local_copy`) keeps today's vaex reader working. The worker can also write Parquet, partitioned by gene or FOV, beside `targets.hdf5` with no fork change. But `Gemini` reads Parquet only if decision 7 allows the second, larger fork change: vaex runs through its transcript loader and the code that queries it. |
+| metadata CSVs | `glob.glob` for `*_metadata.csv` and `*_metadata_file.csv.gz` L161-162; `pd.read_csv` in `read_metadata` L1180 | Fine as they are. They are small, and pandas reads URLs through fsspec. Only the glob needs the store. |
+
+**The seam.** The fork change would route those lines through a store object passed into `Gemini`.
+Its default would be a local-directory store, so today's behaviour stays the same. The alternative,
+with no fork change, is to mount the bucket as a filesystem with rclone, for example. That needs a
+FUSE driver on every lab desktop (macFUSE or FUSE-T on macOS, WinFsp on Windows), and it gives no
+control over the `r+` write-back. Choosing between them is the first half of decision 7 in section
+9. The second half, reading transcripts from Parquet, is a larger fork change (see the
+`targets.hdf5` row).
+
+Also to cover:
+
+- **Credentials.** For AWS, a named profile or IAM Identity Center (SSO) via `aws sso login`. s3fs
+  picks these up through botocore. For Kopah, the access key, secret and endpoint URL with
+  path-style addressing, as `make_kopah_client` uses them, read through `SecretsAndConfig` (so ruling
+  3 applies). Once `r+` goes, read-only credentials are enough.
+- **Local chunk caching.** fsspec's `blockcache` caches blocks of large files, which suits partial
+  reads such as Parquet or a large h5ad. Its `filecache`/`simplecache` caches whole objects, which
+  suits zarr chunks. With a persistent cache directory, panning back over a region or reopening a
+  slide reads from disk.
+- **Egress cost.** AWS charges per GB for S3 data sent out to the internet, so heavy desktop use of
+  slides in AWS costs money unless the egress waiver applies (section 10.5). Kopah is on campus and
+  has no egress fees, so serving heavily used slides from Kopah is cheaper. Because the same adapters
+  serve both endpoints, choosing one is configuration.
+- **Installing on lab desktops (macOS and Windows).** `uv sync --extra gui`, as the AMI does
+  (`ec2/ami_setup.sh` L193). The fork's `gui` extra uses PyQt6 for its macOS ARM support. On Windows,
+  check `vaex` wheels for Python 3.10 and the `<3.11` cap. The viewer keeps vaex, its heaviest
+  native dependency, unless decision 7 lets `Gemini` read Parquet transcripts. A small launcher
+  entrypoint that takes a slide URL would replace `ec2/open-napari-slides.sh`'s discovery of local
+  directories.
+
+### 10.3 Hosted napari: Amazon WorkSpaces Applications
+
+For people without a capable desktop, napari runs on Amazon WorkSpaces Applications (formerly
+AppStream 2.0) with an on-demand GPU fleet:
+
+- It streams pixels, so data egress stays small. The slide data stays inside AWS and only the
+  picture leaves.
+- It replaces the always-on NICE DCV EC2 instance, which today renders in software
+  (`ec2/ami_setup.sh` runs Xorg with a dummy driver).
+- It reads slides through the same `SlideStore` S3 adapter, using the fleet's IAM role, so no keys
+  sit on the image.
+
+This document doesn't design it. It comes after the desktop milestone, and the DCV path stays until
+a pilot proves it.
+
+### 10.4 The data contract as the main boundary
+
+The main viewer boundary to evaluate is the data contract: what a viewer reads, whichever viewer it
+is. The candidate is the stitched output as standard OME-NGFF (OME-Zarr: multiscale images and
+labels) plus a per-cell table, possibly as a scverse SpatialData store (images, labels, transcript
+points and an AnnData table).
+
+- Browser and client/server viewers can then read it straight from S3 or HTTP: Vitessce (built for
+  spatial omics; it reads OME-Zarr and SpatialData), Viv/Vizarr, and Neuroglancer.
+- napari keeps reading it through napari-ome-zarr or napari-spatialdata, which don't depend on the
+  fork.
+- `spatialdata-io` has a CosMx reader. It's worth comparing with our stitcher's output.
+
+**How far today's layout is from OME-NGFF.** A stitched slide under
+`napari-stitched/<study>/[<experiment>/]<run>/<slide>/` holds `images/` (a zarr v2 group),
+`targets.hdf5` and `_metadata.csv` (as `tests/fargate/test_worker_image.py` checks). The pyramids
+are written by the fork's `utils/_stitch.py:write_pyramid` L240-308.
+
+| Piece | Today | What OME-NGFF 0.4 or SpatialData needs |
+|---|---|---|
+| The `images/` root | Custom `CosMx` attributes: FOV offsets, FOV size, pixel scale, `z_slices`, `ndim`. Not an image itself. | Global placement has to become a `translation` transform on each image. `Gemini` computes it today from the `CosMx` attributes. |
+| Per-marker groups (`images/<marker>`, `images/protein/<name>`, `images/composite`) | Each is a pyramid with `multiscales` (axes `y,x` or `z,y,x` in micrometres, a `scale` per level, `type: "resize"`) and an `omero` block for one channel. | `version: "0.4"` and `name` are missing. There is no translation. `omero` colours are napari colormap names, not hex. With those fixed, each marker is a valid single-channel image. One image per marker suits Neuroglancer's per-layer shaders. Vitessce and Vizarr are built around one multichannel image with a `c` axis, so they may want one; check before choosing. `composite` is RGB with the channel last, which 0.4 axes can't express, so drop it or rebuild it from the markers. |
+| Labels (`images/labels` or `labels.zarr`) | A sibling pyramid. Each pixel holds `pair(fov, cell)`, a Szudzik pairing (`napari_cosmx/pairing.py:pair`; `stitch_images.py` uses `pair_np`). | NGFF wants labels under an image, at `<image>/labels/cells`, with `image-label` metadata and a `labels` list on the parent. |
+| 3D label planes | `z,y,x`, with `scale[0]` set to `z_step_um`. The actual z values are in `CosMx.z_slices`. | Fine when the planes are evenly spaced. Otherwise keep the z mapping as a custom attribute. |
+| Per-cell metadata | `_metadata.csv` beside `images/`, keyed by `cell_ID` (`c_<slide>_<fov>_<cell>`). `Gemini` joins it to label pixels through `UID = pair(fov, cell)` (`__init__` L182, `read_metadata` L1193 and L1204). | NGFF has no table spec. SpatialData has a table (AnnData) that annotates the labels element, with the UID as its instance key. For Neuroglancer, `segment_properties` (section 10.5). |
+| Transcripts | `targets.hdf5`, a vaex export written by `read_targets.py:main` L14-76: FOV-local `x`, `y`, optional `z`, and ordinal-encoded `target` and `CellComp`. Global coordinates are computed at load time from the FOV offsets (`_load_targets`). | SpatialData points (Parquet) in global coordinates. For Neuroglancer, precomputed annotations. |
+| Zarr format | v2, with `dimension_separator="/"` | Fine for NGFF 0.4. NGFF 0.5 needs Zarr v3, which belongs with the dependency modernisation. |
+
+The fork already ships a converter, `create-ome-ngff` (`utils/create_ome_zarr.py:main` L12-115). It
+writes NGFF 0.4: all channels stacked into one image with a `c` axis, plus a segmentation-boundary
+channel and `labels/cells` with `image-label`. But it rewrites every pixel, which doubles the
+storage. It also drops the global placement, nothing here tests it, and the worker doesn't run it.
+It's worth reading, not adopting as it is.
+
+**What making the stitcher write it would cost.** Do it as our own step in the worker, after the
+fork's `stitch-images` and before `upload_results` (`scripts/process-slide.py` L656-672), so the
+fork stays unmodified:
+- Per-marker images need metadata only: `version`, `name`, a translation and hex colours. No pixels
+  are rewritten.
+- Labels need one copy of the label pyramid, under an image's `labels/cells` or as a SpatialData
+  labels element.
+- Transcripts are written to Parquet from the same CSV that `read-targets` already parses.
+- The cell table is written as Parquet or AnnData-Zarr from `_metadata.csv`.
+
+All of it runs on the task's local disk before the upload. So it adds compute minutes and output
+bytes, not S3 round trips. Measure both on one real slide before committing to it. The writer lives
+in `cosmx-adapters-viewer`. The rules it applies (which columns go in, and that the label ID is the
+UID) live in the core.
+
+**The migration** keeps today's napari/DCV path working throughout. Its steps are the viewer
+track of the migration plan, V1-V6 in section 11.
+
+### 10.5 Neuroglancer: design notes
+
+Design the data contract so that Neuroglancer can show the three things the user needs:
+
+1. **Morphology channels**, as image layers from the multiscale OME-Zarr, with a per-channel shader
+   for colour and contrast. The contrast can start from each marker's `omero` window.
+2. **Cells coloured by type, or inspected one at a time.** Use a segmentation layer on the labels
+   zarr, plus a `segment_properties` file generated from the cell table. It carries label, tag and
+   number properties, so cells can be searched by type. Colours come from our colour rule
+   (`cosmx_core.colors`) through a generated `segmentColors` state, one per colour-by column.
+3. **Transcripts**, in the precomputed annotation format:
+   - a spatial index, so only the visible area loads
+   - a `gene` property, which the shader uses for colour and filtering
+   - a `cell` relationship, so selecting a cell shows its transcripts
+
+3D segmentation is native: Neuroglancer shows cross-sections of `z,y,x` labels. 3D surface rendering
+would need generated meshes, which aren't planned.
+
+Also:
+
+- **A state/URL generator** is the Neuroglancer viewer adapter. The `neuroglancer` Python package can
+  build the viewer state and its URL, and write precomputed annotations. It lives in
+  `cosmx-adapters-viewer` and runs in the worker or as a CLI.
+- **Hosting.** The client is a static site on S3 and CloudFront, with no server. S3 to CloudFront
+  transfer is free, and CloudFront's pay-as-you-go pricing includes 1 TB a month out free.
+- **Access** is through CloudFront signed cookies behind UW SSO (Cognito); never a public bucket.
+  When the client and the data share the CloudFront domain, the browser needs no CORS for data in
+  AWS. Reading Kopah from a browser needs CORS on the Kopah bucket plus presigned URLs or a proxy.
+  Presigning is impractical for zarr, because every chunk is its own object, so a proxy fits better.
+- **Egress.** Ask UW IT whether the AWS Global Data Egress Waiver covers this use. It is for
+  research and education institutions, covers up to 15% of the bill, and comes via Internet2.
+- **What Neuroglancer lacks compared with napari plus our widgets:**
+  - table views of the cell metadata
+  - on-the-fly recolouring by any AnnData column; each colour-by must be generated in advance
+  - `Gemini`'s tools: FOV labels, the z-plane overlay, shape selection (`cells_in_shape`), per-cell
+    target counts, and protein channels
+  - the Python console, and saving and loading layers
+
+### 10.6 A `ViewerSession` port?
+
+A thin `ViewerSession` port would have the operations open slide, add channel, show labels and
+colour by column. Its napari adapter would wrap the fork's `Gemini` (`add_channel`,
+`add_cell_labels`, `color_cells`), and its Neuroglancer adapter would emit state.
+
+It's secondary, and not worth having yet. Once the format is standard, the data contract carries the
+viewer independence. The session operations are thin, and each adapter would have one caller:
+`ec2/open-napari-slides.sh` for napari, and the state generator for Neuroglancer. No core rule
+depends on it. Add it when something needs to open the same view in either viewer, for example a
+shareable link per slide and colour-by column.
+
+### 10.7 Licensing
+
+Browser access (CORS, signed cookies, a proxy) is covered in section 10.5. The fork is under a
+Bruker (NanoString) non-commercial licence. Today every way to view a slide goes through it. A
+standard format lets napari-ome-zarr, napari-spatialdata, Vitessce, Vizarr and Neuroglancer read our
+data without it, which reduces lock-in to it.
+
+## 11. Migration plan
+
+- One PR per step.
+- Characterization tests come before each move.
+- Each step keeps current behaviour unless a section-9 ruling says otherwise.
+- **The Python and dependency modernisation lands inside adapters.** This is one of the payoffs.
+  Newer Python, numpy 2, unpinned caps, Polars or Zarr v3 then change one adapter package, checked by
+  its contract tests, instead of 30 scripts.
+
+Already in place: the Floci tests in `tests/s3/`, and the Stubber and worker-image tests in
+`tests/fargate/`.
+
+1. **First vertical slice: the port scaffold, through `cell-type-sankey`.**
+   - Scaffold `cosmx-core` with `colors` (today's `napari_colors.py`, moved verbatim), `ports`
+     (`ObjectStore`, `TableSource`/`TableSink`) and `testing`.
+   - Scaffold `cosmx-adapters-files` (the local `ObjectStore`, CSV tables) and `cosmx-adapters-aws`
+     (the S3 `ObjectStore` from `_clients.py`, which becomes a shim).
+   - Add the root dependencies, the workspace sources and the members glob, plus
+     `COPY packages/ ./packages/` in the `Dockerfile`.
+   - Re-point one script end to end: `cell-type-sankey.py`. Floci already covers its `list_slides`
+     and `load_metadata`, and its colour function is identical to `hash_color`, so its output doesn't
+     change.
+   - Add the `ObjectStore` contract suite (memory, local, Floci).
+
+   *Why first:* it builds the packaging and the port pattern on well-tested code, with output
+   unchanged.
+2. **Napari metadata, the rest (D6, D7).** Move `napari_meta` into the core. Re-point the 9 Napari
+   scripts and `generate-slide-metadata`, and drop their `sys.path.insert` lines. Keep the `importlib`
+   writer-load in `validate-napari-anchor-metadata` until step 11, because it still needs
+   `load_fov_table`. Add `--with` to `87_napari_metadata.sh` for any stage-87 script that moves. Leave
+   each script's `read_csv` options alone until ruling 2. The end-to-end subprocess tests cover this.
+3. **The launch slice.** Move `slides`, `sizing` and `completion` into the core. Add `TaskLauncher`
+   with the ECS and local adapters and the `DryRun` wrapper. `process-slides.py` becomes thin, and
+   the worker takes its output prefix and marker content from the core. The Stubber tests become
+   the ECS adapter's tests, and the rule tests become core tests. Needs ruling 8 only if a deeper path layout appears.
+4. **S3, the remaining callers (D1, D2, D3).** First add Floci characterization tests for
+   `cell-type-histograms:list_slides`, `process-slide`, `diagnose-cell-typing`,
+   `compare-cell-typing`, `atomx-leiden-typing-crosstab` and `build_manifest:_list_subprefixes`.
+   Then move them onto `ObjectStore` and replace the six bare `boto3.client("s3")` calls. Needs
+   ruling 6.
+5. **`SecretsAndConfig` (D4).** First add characterization tests for the five `load_dotenv` sites,
+   the three `env` helpers, and ambient-versus-`.env` precedence. Then add the `.env` adapter with
+   the **current** rule, unless ruling 3 changes it.
+6. **Container delivery (infrastructure only, no code moves).**
    - Add the `_apptainer_args.sh` helper: bind `packages/` and set `PYTHONPATH`.
-   - Use the helper in every Python stage (41 rapids, 8 insitucnv).
-   - Add an import check for `cosmx_core` and `cosmx_h5` to `pipeline/containers/smoke-test.sh`.
+   - Use the helper in every Python stage (42 rapids, 8 insitucnv).
+   - Add an import check for `cosmx_core` and `cosmx_files` to `pipeline/containers/smoke-test.sh`.
 
-   *Why here:* steps 8-12 put pipeline code on packages, and this must be proven on Hyak first.
-8. **`cosmx_h5.strings` (D10, D11).** First add characterization tests for the 5 `_write_strings`
-   owners and the 5 untested `_decode` owners (see section 8). Then one `decode()` and one
-   `write_strings()` replace 10 + 5 copies plus `anchor_profiles.decode` and
+   *Why here:* steps 7-11 put pipeline code on packages, and this must be proven on Hyak first.
+7. **h5 strings (D10, D11)** in `cosmx-adapters-files`. First add characterization tests for the 5
+   `_write_strings` owners and the 5 untested `_decode` owners (section 8.1). Then one `decode()` and
+   one `write_strings()` replace 10 + 5 copies plus `anchor_profiles.decode` and
    `concat_typing_results._read_strings`. Keep `anchor_profiles.decode` as a re-export, because 2
    modules import it. List-versus-array return types differ by variant, so each caller keeps its
    container type with a `list(...)` or `np.asarray(...)` at the call site.
-9. **`cosmx_h5.typing` and `cosmx_h5.counts` (D12, D14).** First add characterization tests for the
-   untested readers. Then `read_calls()` with `prob="optional"|"required"` and the caller-chosen
-   index replaces the 11 sites. `anchor_profiles.read_cell_calls` becomes a re-export (11
-   importers). Put a format-contract test beside the package that writes with
-   `labels-csv-to-typing-h5.py` and reads with `read_calls`.
-10. **`cosmx_h5.profiles` (D13).** First add a square-matrix orientation test that pins each copy's
-    behaviour. Then extract with `anchor_profiles`' orientation preference, unless that test shows a
-    caller relies on the other one. `anchor_profiles.read_profiles` and
-    `top_markers_from_profiles.read_profiles` become re-exports.
-11. **`cosmx_core.ids` and `cosmx_core.labels` (D8, D9).** Only the identical regexes and the
-    `^[a-z]{1,2}$` rule. The drifted `is_denovo` copies stay where they are, pending ruling 1.
-    `extract_anchor_leiden`'s and `validate-napari-anchor-metadata`'s narrower regexes also stay, or
-    use named groups from the shared one without changing what they match. First add tests for
-    `flatfiles_to_anndata` ID building.
-12. **D16, D17 and D20, the remaining in-tree and annotation items.**
+8. **`TypingResultSource` and `CountsMatrixSource` (D12, D13, D14).** First add characterization
+   tests for the untested readers, and a square-matrix orientation test that pins each D13 copy.
+   Then the h5 adapter's `read_calls()` (with `prob="optional"|"required"` and the caller-chosen
+   index) replaces the 11 D12 sites. `anchor_profiles.read_cell_calls` becomes a re-export (11
+   importers). `read_profiles` takes `anchor_profiles`' orientation preference, unless the test shows
+   a caller relies on the other one. Put the format contract tests of section 7.4 beside the adapter.
+9. **`ids` and `labels` (D8, D9).** Only the identical regexes and the `^[a-z]{1,2}$` rule. The
+   drifted `is_denovo` copies stay where they are, pending ruling 1. `extract_anchor_leiden`'s and
+   `validate-napari-anchor-metadata`'s narrower regexes also stay, or use named groups from the shared
+   one without changing what they match. First add tests for `flatfiles_to_anndata` ID building.
+10. **The pipeline's own core.** Move `pseudobulk_core` into `cosmx-core`, and do the D15 dedupe:
+    `diagnose_denovo_components.py` imports `log_normalize`, `onehot` and `group_means` instead of
+    defining its own. The dedupe alone needs no package and can happen at any time, because it runs
+    in the same rapids container where the sibling import already works.
+11. **D16, D17 and D20, the remaining in-tree and annotation items.**
     - Move `read_reference_types` into one insitucnv sibling, after first adding tests for it.
     - Have `flatfiles_to_anndata` use `fov_exclusions`' column constants (D20), after first adding a
-      test for `apply_fov_annotations`. This needs no container change, so it can move earlier if
-      that is convenient.
-    - Move the FOV-sheet loader core into `cosmx_core.fov_annotations`, keeping each caller's index
-      shape. First add a test that pins `add-annotations`' Case dtype.
+      test for `apply_fov_annotations`. This needs no container change, so it can move earlier.
+    - Move the FOV-sheet rules into `cosmx_core.fov_annotations`, keeping each caller's index shape.
+      First add a test that pins `add-annotations`' Case dtype.
     - `validate-napari-anchor-metadata`'s `importlib` loading of the writer can then go.
-13. **Optional: `cosmx_s3.atomx` (D5).** Only if the user wants `build_manifest` and `process-slides`
-    to agree on which scan dirs count. That is a behaviour change either way, so it needs Floci tests
-    of both walks and a ruling first.
+12. **Optional: one AtoMx walk (D5).** Only if the user wants `build_manifest` and `process-slides`
+    to agree on which scan dirs count. Step 3 moves `process-slides`' walk unchanged. Unifying the two
+    is a behaviour change either way, so it needs Floci tests of both walks and a ruling first.
+
+**The viewer track** runs alongside, independent of steps 6-12 (section 10):
+
+- **V1.** Add the `SlideStore` port and the local and fsspec adapters (`cosmx-adapters-viewer`), plus
+  the `Gemini` seam or the mount (ruling 7). Desktop napari reads S3/Kopah. Add install notes for
+  macOS and Windows.
+- **V2.** The worker writes Parquet transcripts beside `targets.hdf5`. This needs no fork change.
+  The viewer keeps reading `targets.hdf5`. It switches to Parquet only if decision 7 allows that
+  fork change.
+- **V3.** The worker writes the additive data contract (ruling 9): the NGFF metadata and the new
+  pieces (Parquet transcripts, the cell table and the labels copy) beside today's files. `Gemini`
+  ignores attributes it doesn't know. New groups must not go at the top level of `images/`, though:
+  `Gemini.__init__` (L143) treats every top-level group not in `OTHER_KEYS`
+  (`napari_cosmx/__init__.py` L59) as a channel. Validate the output by opening it in
+  napari-ome-zarr. A one-off job backfills older slides.
+- **V4.** The Neuroglancer adapter (section 10.5): the state and annotation generator, and static
+  hosting behind signed cookies.
+- **V5.** A hosted napari pilot on WorkSpaces Applications (section 10.3). DCV is retired only after
+  it.
+- **V6. Later, optionally:** napari reads the contract directly, through napari-ome-zarr or
+  napari-spatialdata, or through `Gemini` if decision 7 allows the fork changes that needs. Only
+  then can the old layout go, and that is a separate decision.
+
+V4 and V5 are independent, and their order is not a priority: napari is the primary viewer
+(section 10.1), and Neuroglancer the secondary one.
