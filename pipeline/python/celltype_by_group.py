@@ -185,7 +185,7 @@ def main() -> None:
     p.add_argument("--label", action="append", required=True, help="A label column. Repeatable; the first is the finer one.")
     p.add_argument("--names-csv", type=Path, default=None, help="denovo_annotations CSV to name de novo letters.")
     p.add_argument("--out-dir", type=Path, required=True)
-    p.add_argument("--sheet-name", action="append", default=[], help="File-name prefix per --label, in order (e.g. K21); default is the label column name.")
+    p.add_argument("--sheet-name", action="append", default=[], help="CSV file-name prefix per --label, in order (e.g. K21); default is the label column name. (Formerly only the xlsx sheet prefix; it now names the CSVs.)")
     p.add_argument("--title", action="append", default=[], help="Figure panel title per --label, in order.")
     p.add_argument("--figure", type=Path, default=None, help="Also write the enrichment heatmap PNG.")
     p.add_argument("--collapse-csv", type=Path, default=None,
