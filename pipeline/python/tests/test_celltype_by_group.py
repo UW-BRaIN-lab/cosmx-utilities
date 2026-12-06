@@ -100,6 +100,11 @@ def test_tables_and_figure_are_written_and_readable():
             back = pd.read_csv(out / f"{name}.csv", index_col=0)
             assert_that(list(back.index)).is_equal_to(list(frame.index))
             assert_that(list(back.columns)).is_equal_to(list(frame.columns))
+            frame_num, back_num = frame.select_dtypes("number"), back.select_dtypes("number")
+            assert_that(list(back_num.columns)).is_equal_to(list(frame_num.columns))
+            assert_that(np.allclose(back_num.to_numpy(), frame_num.to_numpy(), equal_nan=True)).is_true()
+            for col in frame.columns.difference(frame_num.columns):
+                assert_that(back[col].tolist()).is_equal_to(frame[col].tolist())
         assert_that(png.stat().st_size).is_greater_than(5000)
 
 
