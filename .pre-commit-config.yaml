@@ -17,3 +17,16 @@ repos:
         # (the unset CLI flag wins), so pass the header limit here too. --commit-msg-file
         # must stay last: pre-commit appends the message file after it.
         args: [--allow-abort, --message-length-limit, "72", --commit-msg-file]
+
+  # Tests use assertpy (`assert_that`), not bare `assert` statements. Only staged files
+  # are checked, so untouched legacy test files are converted when they are next edited.
+  # `pytest.raises` stays allowed. Covers conftest.py, which lives in the same directories.
+  - repo: local
+    hooks:
+      - id: assertpy-only
+        name: tests must use assertpy assert_that, not bare assert
+        language: pygrep
+        entry: '^\s*assert\b'
+        types: [python]
+        files: (^|/)_?tests/
+        stages: [pre-commit]
