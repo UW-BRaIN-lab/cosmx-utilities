@@ -8,6 +8,7 @@ on:
       - 'v*'
   release:
     types: [published]
+  pull_request:
 
 env:
   REGISTRY: ghcr.io
@@ -55,6 +56,7 @@ jobs:
     name: Push Docker images to GHCR
     runs-on: ubuntu-latest
     needs: build_and_test
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       packages: write
@@ -85,7 +87,6 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
-            type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
