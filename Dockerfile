@@ -16,9 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy workspace files
-COPY pyproject.toml uv.lock ./
-COPY napari-cosmx-fork/ ./napari-cosmx-fork/
+# Both images install from uv.lock into /app/.venv, without the dev group (pytest and
+# the test tools). UV_NO_DEV stays set at runtime too, so the headless ENTRYPOINT's
+# `uv run` checks the venv against the same group set and has nothing to install.
+ENV UV_NO_DEV=1
 
 # =============================================================================
 # Stage 2: Headless - CLI tools only (NO Qt, NO napari GUI)
@@ -59,8 +60,13 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     aws --version
 
-# Install all dependencies including workspace to uv's venv
-# No [gui] extras means no napari, no Qt
+# Dependencies first, from the lock files alone, so this slow layer is rebuilt only when
+# pyproject.toml or uv.lock change. Then the fork's source, a small layer that a code
+# change rebuilds on its own. No [gui] extra means no napari and no Qt.
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-install-workspace
+COPY napari-cosmx-fork/ ./napari-cosmx-fork/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen
 
@@ -107,19 +113,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libdbus-1-3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies including napari with full GUI support
+# Python dependencies including napari and Qt (the [gui] extra), installed once, into
+# /app/.venv, from the lock. Dependencies first and the fork's source last, as in headless.
+COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-install-project
-
-# Install workspace root WITH [gui] extras (includes napari and Qt)
+    uv sync --frozen --extra gui --no-install-workspace
+COPY napari-cosmx-fork/ ./napari-cosmx-fork/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system -e ".[gui]"
+    uv sync --frozen --extra gui
 
 # Configure for GUI operation (can be overridden at runtime)
 ENV QT_QPA_PLATFORM=xcb
 ENV MPLBACKEND=QtAgg
 
-# Set default entrypoint
-# Use system napari directly to avoid uv rebuilding the package
+# The venv's napari, run directly rather than through `uv run`, so nothing re-syncs at start
+ENV PATH="/app/.venv/bin:$PATH"
 ENTRYPOINT ["napari"]
 CMD []
