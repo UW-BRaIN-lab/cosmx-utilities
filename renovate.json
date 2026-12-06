@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates: uv (pyproject.toml/uv.lock), mise.toml tools, .python-version, pre-commit hooks, GitHub Actions, the Dockerfile and the Floci test image (customManagers). Not covered: the Apptainer recipes in pipeline/containers/.",
+  "description": "Dependency updates: uv (pyproject.toml/uv.lock), mise.toml tools, .python-version, pre-commit hooks, GitHub Actions, the Dockerfile, and (customManagers) the Floci test image, the image's AWS CLI version and the uv and pre-commit versions in .github/workflows/tests.yml. Not covered: the Apptainer recipes in pipeline/containers/.",
   "extends": [
     "config:recommended",
     ":semanticCommits",
@@ -17,6 +17,22 @@
       "managerFilePatterns": ["/^tests/conftest\\.py$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Z_]+ = \"[^\":]+:(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "description": "Versions kept in Dockerfile ARGs under a `# renovate: datasource=... depName=...` comment, e.g. AWS_CLI_VERSION for the AWS CLI v2 installer.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+ARG [A-Z_]+=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "description": "Tool versions kept in workflow env variables under a `# renovate: datasource=... depName=...` comment, e.g. UV_VERSION in tests.yml.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/tests\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Z_]+: \"(?<currentValue>[^\"]+)\""
       ]
     }
   ],
@@ -44,9 +60,20 @@
       "groupName": "developer tooling"
     },
     {
+      "description": "CI's uv and pre-commit versions (tests.yml) must match mise.toml's, so they join the developer tooling PR.",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": [".github/workflows/tests.yml"],
+      "groupName": "developer tooling"
+    },
+    {
       "description": "commitizen appears twice (mise.toml and .pre-commit-config.yaml); update both together.",
       "matchPackageNames": ["/commitizen/"],
       "groupName": "commitizen"
+    },
+    {
+      "description": "The AWS CLI appears twice (mise.toml and the Dockerfile's AWS_CLI_VERSION); update both together.",
+      "matchDepNames": ["aws-cli", "aws/aws-cli"],
+      "groupName": "aws cli"
     },
     {
       "description": "One PR for GitHub Actions updates.",
