@@ -38,11 +38,51 @@ jobs:
         run: uv sync --locked
 
       - name: Run tests
-        # The S3 tests (tests/s3) start a Floci container on the runner's own Docker
-        # daemon. Without a runtime they would skip; this makes them fail instead.
+        # The S3 tests (tests/s3, tests/fargate) start a Floci container on the runner's
+        # own Docker daemon. Without a runtime they would skip; this makes them fail instead.
         env:
           COSMX_REQUIRE_CONTAINERS: "1"
         run: uv run pytest
+
+  pytest-worker-image:
+    # Runs the headless worker image against Floci (tests/fargate/test_worker_image.py).
+    # The image is built here, in parallel with pytest, so that required job stays fast.
+    # It reads the layer cache docker-publish.yml writes (scope=headless), so only the
+    # layers a change touches are rebuilt; it does not write that cache, so the two
+    # workflows never race on it. Loading docker-publish.yml's own image is not an option:
+    # it runs at the same time on a PR and exports no artifact.
+    name: pytest (worker image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build headless image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: headless
+          push: false
+          load: true
+          tags: cosmx-utilities:worker-image-test
+          cache-from: type=gha,scope=headless
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run the worker image test
+        env:
+          COSMX_REQUIRE_CONTAINERS: "1"
+        run: uv run pytest -m worker_image
 
   pytest-gui:
     # Runs the fork's napari GUI tests. Not a required check for now; whether it
