@@ -77,7 +77,16 @@ testpaths = [
 ]
 markers = [
     "container: needs a container runtime (Docker or Podman); skipped without one unless COSMX_REQUIRE_CONTAINERS=1",
+    "worker_image: runs the headless worker image (built if missing); deselected by default",
 ]
-# SORL1 is out of scope (ruled out by the user) and its v5 collapse expectations are stale,
-# so this test is excluded from the default run. Nodeid is relative to the rootdir (repo root).
-addopts = "-p no:cacheprovider --deselect pipeline/python/tests/test_sorl1_hierarchy.py::test_v5_collapse_and_parent_maps"
+# One flag per line. pytest takes each entry as one argument, so a flag and its value are
+# separate entries.
+addopts = [
+    "-p", "no:cacheprovider",
+    # The worker_image tests build a ~4 GB image, so they are deselected by default; a -m on the
+    # command line (e.g. `pytest -m worker_image`) replaces this one, as the last -m wins.
+    "-m", "not worker_image",
+    # SORL1 is out of scope (ruled out by the user) and its v5 collapse expectations are stale,
+    # so this test is excluded from the default run. Nodeid is relative to the rootdir (repo root).
+    "--deselect", "pipeline/python/tests/test_sorl1_hierarchy.py::test_v5_collapse_and_parent_maps",
+]
