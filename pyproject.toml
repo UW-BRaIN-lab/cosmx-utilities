@@ -36,3 +36,9 @@ napari-cosmx-fork = { workspace = true }
 
 [tool.uv.workspace]
 members = ["napari-cosmx-fork"]
+
+# ty (type checker, and Serena's Python language server) finds the uv .venv on its own.
+# Check against the interpreter uv provisions and the Docker images ship, not the
+# requires-python floor (3.8).
+[tool.ty.environment]
+python-version = "3.10"
