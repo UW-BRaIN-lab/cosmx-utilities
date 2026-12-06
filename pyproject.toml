@@ -42,3 +42,10 @@ members = ["napari-cosmx-fork"]
 # requires-python floor (3.8).
 [tool.ty.environment]
 python-version = "3.10"
+
+# Commit messages: Conventional Commits, checked by the commitizen commit-msg hook
+# (.pre-commit-config.yaml). The length limit applies to the header line only; the hook
+# also passes it as a flag, because `cz check` 4.20.1 ignores this key.
+[tool.commitizen]
+name = "cz_conventional_commits"
+message_length_limit = 72
