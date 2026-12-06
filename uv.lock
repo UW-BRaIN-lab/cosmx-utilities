@@ -4668,6 +4668,10 @@ dev = [
     { name = "pytest", version = "8.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.9.*'" },
     { name = "pytest", version = "9.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
 ]
+gui-test = [
+    { name = "pytest-qt", version = "4.4.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.9'" },
+    { name = "pytest-qt", version = "4.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.9'" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -4701,6 +4705,7 @@ dev = [
     { name = "assertpy", specifier = ">=1.1" },
     { name = "pytest", specifier = ">=8" },
 ]
+gui-test = [{ name = "pytest-qt", specifier = ">=4" }]
 
 [[package]]
 name = "napari-plugin-engine"
