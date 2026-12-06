@@ -91,8 +91,8 @@ The full guide is [`docs/napari.md`](docs/napari.md): carrying annotations into 
 ## Tests
 
 ```bash
-uv sync                 # installs the dev group (pytest, assertpy)
-uv run pytest           # scripts, pipeline and napari-cosmx-fork tests
+uv sync                 # installs the dev group (pytest, assertpy, testcontainers-floci)
+uv run pytest           # scripts, pipeline, napari-cosmx-fork and S3 tests
 ```
 
 The fork's GUI tests need Qt and need the `gui` extra plus the `gui-test` group (pytest-qt); without the `gui` extra (napari and Qt) they are not collected. They need a display or OpenGL, so on a headless Linux box run them under `xvfb-run -a`, as CI does (on macOS or a desktop, drop `xvfb-run -a`):
@@ -103,6 +103,32 @@ QT_QPA_PLATFORM=offscreen xvfb-run -a uv run pytest napari-cosmx-fork/src/napari
 ```
 
 Tests use [assertpy](https://github.com/assertpy/assertpy) (`assert_that(...)`), not bare `assert` statements; a pre-commit hook rejects bare asserts in test files. `pytest.raises` is fine. CI (`.github/workflows/tests.yml`) runs the plain suite, the GUI tests and the pre-commit hooks on pull requests.
+
+### S3 integration tests
+
+The tests in `tests/s3` exercise the S3/Kopah code against [Floci](https://github.com/floci-io/floci), a local AWS emulator, started in a container by [Testcontainers](https://testcontainers.com/). They carry the `container` marker and never reach real AWS or Kopah:
+
+```bash
+uv run pytest -m container    # only the container tests
+```
+
+They need a container runtime (Docker or Podman). Without one they are skipped with "no container runtime", so a plain `uv run pytest` stays green on machines without one, Hyak included. Set `COSMX_REQUIRE_CONTAINERS=1` to make a missing runtime fail instead of skip.
+
+On macOS the local runtime is [Colima](https://github.com/abiosoft/colima):
+
+```bash
+mise use -g colima lima docker-cli
+colima start --vm-type vz --cpu 4 --memory 8   # `colima stop` when done
+```
+
+Testcontainers also needs these two variables. They are per-machine settings, so put them in your global mise config (`~/.config/mise/config.toml`, under `[env]`), never in this repo:
+
+```bash
+DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
+TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+```
+
+In CI the `pytest` job uses the GitHub runner's own Docker daemon, with `COSMX_REQUIRE_CONTAINERS=1`. There is no Docker-in-Docker, and the workflow sets no `DOCKER_HOST`.
 
 ## Repository layout
 
