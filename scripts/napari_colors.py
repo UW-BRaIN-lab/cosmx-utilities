@@ -75,7 +75,7 @@ def hash_color(value: str) -> str:
     import duckdb
 
     return duckdb.sql(f"SELECT printf('#%06X', abs(hash($1)) % {COLOR_SPACE})",
-                      params=[value]).fetchone()[0]
+                      params=[value]).fetchall()[0][0]
 
 
 def deterministic_color(value: str) -> str:
