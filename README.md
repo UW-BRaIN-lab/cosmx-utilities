@@ -106,7 +106,7 @@ Tests use [assertpy](https://github.com/assertpy/assertpy) (`assert_that(...)`),
 
 ### S3 integration tests
 
-The tests in `tests/s3` exercise the S3/Kopah code against [Floci](https://github.com/floci-io/floci), a local AWS emulator, started in a container by [Testcontainers](https://testcontainers.com/). They carry the `container` marker and never reach real AWS or Kopah:
+The tests in `tests/s3` exercise the S3/Kopah code against [Floci](https://github.com/floci-io/floci), a local AWS emulator, started in a container by [Testcontainers](https://testcontainers.com/). `tests/fargate` checks the Fargate launcher (`scripts/process-slides.py`): most of its tests pin the ECS requests with botocore's Stubber and need no container, and the ones that read a slide from S3 use Floci too. The Floci tests carry the `container` marker and never reach real AWS or Kopah:
 
 ```bash
 uv run pytest -m container    # only the container tests

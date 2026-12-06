@@ -73,6 +73,7 @@ testpaths = [
     "pipeline/python/tests",
     "pipeline/reference_builder/tests",
     "tests/s3",
+    "tests/fargate",
 ]
 markers = [
     "container: needs a container runtime (Docker or Podman); skipped without one unless COSMX_REQUIRE_CONTAINERS=1",
