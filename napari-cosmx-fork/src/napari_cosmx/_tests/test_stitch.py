@@ -7,6 +7,7 @@ from napari_cosmx.gemini import Gemini
 from napari_cosmx.pairing import pair
 import anndata as ad
 import json
+import os
 import numpy as np
 import pandas as pd
 import tifffile
@@ -38,6 +39,10 @@ def _write_morphology_tiff_with_binning(path, channels, binning):
                else:
                     tif.write(channel)
 
+_LIVER_SOURCE = 'data/Liver-S2-source'
+
+
+@pytest.mark.skipif(not os.path.exists(_LIVER_SOURCE), reason='Liver-S2 source data not found')
 def test_stitch_images(make_napari_viewer, tmp_path):
     stitch_images(args_list=['-i', 'data/Liver-S2-source/CellStatsDir',
          '-f', 'data/Liver-S2-source/RunSummary',
