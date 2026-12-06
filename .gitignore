@@ -188,8 +188,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# LLM related files
-.claude
+# LLM related files (shared Claude Code skills are committed)
+.claude/*
+!.claude/skills/
 CLAUDE.md
 
 .DS_Store

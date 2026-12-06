@@ -1,0 +1,19 @@
+# Git hooks, managed by pre-commit (https://pre-commit.com). `mise install` installs
+# pre-commit and runs `pre-commit install`; without mise, run `pre-commit install` once.
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+
+repos:
+  # Commit messages must follow Conventional Commits 1.0.0
+  # (https://www.conventionalcommits.org/en/v1.0.0/), checked by commitizen with the
+  # rules in [tool.commitizen] in pyproject.toml. Keep rev in step with mise.toml.
+  # Types and scopes for this repo: .claude/skills/conventional-commits/SKILL.md.
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.20.1
+    hooks:
+      - id: commitizen
+        # commitizen 4.20.1 ignores message_length_limit from pyproject.toml in `cz check`
+        # (the unset CLI flag wins), so pass the header limit here too. --commit-msg-file
+        # must stay last: pre-commit appends the message file after it.
+        args: [--allow-abort, --message-length-limit, "72", --commit-msg-file]
