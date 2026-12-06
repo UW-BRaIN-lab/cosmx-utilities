@@ -72,6 +72,10 @@ testpaths = [
     "napari-cosmx-fork/src/napari_cosmx/_tests",
     "pipeline/python/tests",
     "pipeline/reference_builder/tests",
+    "tests/s3",
+]
+markers = [
+    "container: needs a container runtime (Docker or Podman); skipped without one unless COSMX_REQUIRE_CONTAINERS=1",
 ]
 # SORL1 is out of scope (ruled out by the user) and its v5 collapse expectations are stale,
 # so this test is excluded from the default run. Nodeid is relative to the rootdir (repo root).
