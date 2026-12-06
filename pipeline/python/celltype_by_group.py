@@ -136,19 +136,16 @@ def collapse_labels(labels: pd.Series, collapse_csv: Path | None) -> pd.Series:
     return labels.map(lambda x: mapping.get(x, x))
 
 
-def write_workbook(path: Path, results: dict, sheet_names: list[str], cw: pd.DataFrame | None, notes: list[str]) -> None:
-    """One workbook: a README, then per labeling the three views, then the crosswalk."""
-    with pd.ExcelWriter(path, engine="openpyxl") as xw:
-        pd.DataFrame({"README": notes}).to_excel(xw, sheet_name="README", index=False)
-        for (label, (_, _, pct, enr, dl)), short in zip(results.items(), sheet_names):
-            pct.to_excel(xw, sheet_name=f"{short}_pct_of_type")
-            enr.to_excel(xw, sheet_name=f"{short}_enrichment")
-            dl.to_excel(xw, sheet_name=f"{short}_donor_level")
-        if cw is not None:
-            cw.to_excel(xw, sheet_name="crosswalk")
-        for ws in xw.book.worksheets:
-            ws.column_dimensions["A"].width = 46 if ws.title != "README" else 150
-            ws.freeze_panes = "B2"
+def write_tables(out_dir: Path, results: dict, prefixes: list[str], cw: pd.DataFrame | None, notes: list[str]) -> None:
+    """One CSV per table: README.csv, per labeling the three views, then crosswalk.csv."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"README": notes}).to_csv(out_dir / "README.csv", index=False)
+    for (label, (_, _, pct, enr, dl)), prefix in zip(results.items(), prefixes):
+        pct.to_csv(out_dir / f"{prefix}_pct_of_type.csv")
+        enr.to_csv(out_dir / f"{prefix}_enrichment.csv")
+        dl.to_csv(out_dir / f"{prefix}_donor_level.csv")
+    if cw is not None:
+        cw.to_csv(out_dir / "crosswalk.csv")
 
 
 def plot_enrichment(results: dict, titles: list[str], out_png: Path, not_in_second: set[str]) -> None:
@@ -188,9 +185,8 @@ def main() -> None:
     p.add_argument("--label", action="append", required=True, help="A label column. Repeatable; the first is the finer one.")
     p.add_argument("--names-csv", type=Path, default=None, help="denovo_annotations CSV to name de novo letters.")
     p.add_argument("--out-dir", type=Path, required=True)
-    p.add_argument("--sheet-name", action="append", default=[], help="Short sheet prefix per --label, in order (e.g. K21).")
+    p.add_argument("--sheet-name", action="append", default=[], help="File-name prefix per --label, in order (e.g. K21); default is the label column name.")
     p.add_argument("--title", action="append", default=[], help="Figure panel title per --label, in order.")
-    p.add_argument("--xlsx", type=Path, default=None, help="Also write one workbook.")
     p.add_argument("--figure", type=Path, default=None, help="Also write the enrichment heatmap PNG.")
     p.add_argument("--collapse-csv", type=Path, default=None,
                    help="CSV (leaf, collapsed_label) merging leaves into one label, e.g. reference/sorl1_hierarchy_v4_collapse.csv.")
@@ -198,6 +194,11 @@ def main() -> None:
                    help="Drop cells on slides whose id starts with this (repeatable), e.g. 20260708 to leave out the "
                         "July-run slides that hold every SORL1 donor. A group left with no donors becomes a blank column.")
     args = p.parse_args()
+    # every CSV goes through zip(labels, prefixes): a short or repeated prefix list would silently drop or overwrite tables
+    if args.sheet_name and len(args.sheet_name) != len(args.label):
+        p.error(f"--sheet-name was given {len(args.sheet_name)} times but --label {len(args.label)} times; give one per --label")
+    if len(set(args.sheet_name)) != len(args.sheet_name):
+        p.error(f"--sheet-name values must be unique, got {args.sheet_name}")
 
     extra = [SLIDE_COLUMN] if args.exclude_slide_prefix else []
     table = pd.read_csv(args.labels, dtype={DONOR_COLUMN: str}, usecols=["cell_id", DONOR_COLUMN, GROUP_COLUMN, *args.label, *extra])
@@ -209,7 +210,6 @@ def main() -> None:
     unknown = sorted(set(table[GROUP_COLUMN].dropna()) - set(GROUPS))
     if unknown or table[GROUP_COLUMN].isna().any():
         sys.exit(f"ERROR: groups outside {GROUPS}: {unknown}, or missing values")
-    args.out_dir.mkdir(parents=True, exist_ok=True)
 
     results = {}
     for label in args.label:
@@ -218,16 +218,12 @@ def main() -> None:
         counts, pct, enrichment = pct_and_enrichment(shown, label, GROUPS)
         dl = donor_level(shown, label, GROUPS)
         results[label] = (shown, counts, pct, enrichment, dl)
-        pct.to_csv(args.out_dir / f"{label}_pct_of_type.csv")
-        enrichment.to_csv(args.out_dir / f"{label}_enrichment.csv")
-        dl.to_csv(args.out_dir / f"{label}_donor_level.csv")
         print(f"{label}: {len(dl)} types, donor-level q<{FDR_THRESHOLD}: {int((dl['q'] < FDR_THRESHOLD).sum())}")
     if len(args.label) >= 2:
         first, second = args.label[0], args.label[1]
         # the two labelings must be compared on the SAME cells, with the finer one's readable names as the key
         both = results[first][0].assign(**{second: table[second]})
         cw = crosswalk(both, first, second, results[first][4], results[second][4], GROUPS)
-        cw.to_csv(args.out_dir / "crosswalk.csv")
         print(f"crosswalk: {len(cw)} {first} types -> {second}")
     else:
         cw = None
@@ -236,13 +232,12 @@ def main() -> None:
         ann = pd.read_csv(args.names_csv, dtype=str)
         if "keep" in ann.columns:
             names_kept = {a.strip() for a, k in zip(ann["annotation"], ann["keep"]) if k.strip().lower() not in ("true", "t", "1", "yes", "y")}
-    if args.xlsx:
-        sheets = args.sheet_name or [lab.replace("celltype_", "")[:12] for lab in args.label]
-        notes = [__doc__.split("Usage:")[0].strip(), "",
-                 "Sheets per labeling: pct_of_type (row %), enrichment (observed/expected cells), donor_level (per-donor % averaged by group, Kruskal-Wallis p, BH q).",
-                 "crosswalk: each label of the first labeling and the leaf of the second that most of its cells went to, with that leaf's donor-level result."]
-        write_workbook(args.xlsx, results, sheets, cw, notes)
-        print(f"Wrote {args.xlsx}")
+    prefixes = args.sheet_name or list(args.label)
+    notes = [__doc__.split("Usage:")[0].strip(), "",
+             "Files per labeling: <prefix>_pct_of_type.csv (row %), <prefix>_enrichment.csv (observed/expected cells), <prefix>_donor_level.csv (per-donor % averaged by group, Kruskal-Wallis p, BH q).",
+             "crosswalk.csv: each label of the first labeling and the leaf of the second that most of its cells went to, with that leaf's donor-level result."]
+    write_tables(args.out_dir, results, prefixes, cw, notes)
+    print(f"Wrote tables to {args.out_dir}")
     if args.figure:
         titles = args.title or args.label
         plot_enrichment(results, titles, args.figure, names_kept or set())
