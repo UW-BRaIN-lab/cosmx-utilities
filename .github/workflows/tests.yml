@@ -47,10 +47,10 @@ jobs:
   pytest-worker-image:
     # Runs the headless worker image against Floci (tests/fargate/test_worker_image.py).
     # The image is built here, in parallel with pytest, so that required job stays fast.
-    # It reads the layer cache docker-publish.yml writes (scope=headless), so only the
-    # layers a change touches are rebuilt; it does not write that cache, so the two
-    # workflows never race on it. Loading docker-publish.yml's own image is not an option:
-    # it runs at the same time on a PR and exports no artifact.
+    # It reads the layer cache docker-publish.yml writes on pushes to main (scope=headless),
+    # so only the layers a change touches are rebuilt; it never writes that cache itself.
+    # Loading docker-publish.yml's own image is not an option: it runs at the same time
+    # on a PR and exports no artifact.
     name: pytest (worker image)
     runs-on: ubuntu-latest
     timeout-minutes: 45
