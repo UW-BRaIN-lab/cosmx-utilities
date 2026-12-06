@@ -36,6 +36,12 @@ dev = [
     "pytest>=8",
     "assertpy>=1.1",
 ]
+# Only for the fork's napari GUI tests (the `qtbot` fixture). Kept out of `dev` because
+# pytest-qt aborts pytest at startup when no Qt binding is installed. Use with the gui extra:
+# uv sync --extra gui --group gui-test
+gui-test = [
+    "pytest-qt>=4",
+]
 
 [tool.uv.sources]
 napari-cosmx-fork = { workspace = true }
