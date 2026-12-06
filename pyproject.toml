@@ -35,6 +35,10 @@ gui = [
 dev = [
     "pytest>=8",
     "assertpy>=1.1",
+    # S3 integration tests (tests/s3) run against a Floci container. testcontainers
+    # needs Python >=3.10, but the project floor is 3.8, so the marker keeps the lock
+    # resolvable.
+    "testcontainers-floci>=0.4.0; python_version >= '3.10'",
 ]
 # Only for the fork's napari GUI tests (the `qtbot` fixture). Kept out of `dev` because
 # pytest-qt aborts pytest at startup when no Qt binding is installed. Use with the gui extra:
