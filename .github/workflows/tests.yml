@@ -38,6 +38,10 @@ jobs:
         run: uv sync --locked
 
       - name: Run tests
+        # The S3 tests (tests/s3) start a Floci container on the runner's own Docker
+        # daemon. Without a runtime they would skip; this makes them fail instead.
+        env:
+          COSMX_REQUIRE_CONTAINERS: "1"
         run: uv run pytest
 
   pytest-gui:
