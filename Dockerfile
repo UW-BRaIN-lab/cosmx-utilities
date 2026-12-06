@@ -25,10 +25,39 @@ COPY napari-cosmx-fork/ ./napari-cosmx-fork/
 # =============================================================================
 FROM base AS headless
 
-# Install AWS CLI for S3 operations in Fargate
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    awscli \
-    && rm -rf /var/lib/apt/lists/*
+# AWS CLI v2 for process-slide.py's `aws s3 sync`, from AWS's own installer. Debian's
+# awscli package (2.9.19 in bookworm) predates 2.13, the first release that honours
+# AWS_ENDPOINT_URL, so the worker could not be pointed at a local S3 such as the Floci
+# container the tests run it against. The version is pinned so the build is reproducible,
+# and Renovate bumps it (customManagers in renovate.json).
+# renovate: datasource=github-tags depName=aws/aws-cli
+ARG AWS_CLI_VERSION=2.43.3
+# The installer is checked against the AWS CLI Team's PGP key. Key and fingerprint come
+# from https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+# (the key expires 2027-07-01; replace the file from that page when AWS rotates it).
+ARG AWS_CLI_KEY_FINGERPRINT=FB5DB77FD5C118B80511ADA8A6310ACC4672475C
+COPY util/aws-cli-public-key.asc /tmp/aws-cli-public-key.asc
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg unzip; \
+    arch="$(uname -m)"; \
+    case "$arch" in x86_64|aarch64) ;; *) echo "no AWS CLI installer for $arch" >&2; exit 1 ;; esac; \
+    cd /tmp; \
+    url="https://awscli.amazonaws.com/awscli-exe-linux-${arch}-${AWS_CLI_VERSION}.zip"; \
+    curl -fsSL -o awscliv2.zip "$url"; \
+    curl -fsSL -o awscliv2.sig "$url.sig"; \
+    export GNUPGHOME="$(mktemp -d)"; \
+    gpg --batch --import /tmp/aws-cli-public-key.asc; \
+    gpg --batch --with-colons --fingerprint | grep -qx "fpr:::::::::${AWS_CLI_KEY_FINGERPRINT}:"; \
+    # Pin the signer, not just the keyring: VALIDSIG names the key that made a good
+    # signature. Status goes to a file, not a pipe, because sh has no pipefail.
+    gpg --batch --status-fd 1 --verify awscliv2.sig awscliv2.zip > gpg-status; \
+    grep -q "^\[GNUPG:\] VALIDSIG ${AWS_CLI_KEY_FINGERPRINT} " gpg-status; \
+    unzip -q awscliv2.zip; \
+    ./aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli; \
+    rm -rf "$GNUPGHOME" /tmp/aws /tmp/awscliv2.zip /tmp/awscliv2.sig /tmp/gpg-status /tmp/aws-cli-public-key.asc; \
+    rm -rf /var/lib/apt/lists/*; \
+    aws --version
 
 # Install all dependencies including workspace to uv's venv
 # No [gui] extras means no napari, no Qt
