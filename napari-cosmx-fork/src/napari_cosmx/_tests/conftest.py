@@ -1,5 +1,15 @@
+import importlib.util
 import os
 from pathlib import Path
+
+# These test files import napari and qtpy at module level; both come from the
+# optional `gui` extra. Without them, collection would error, so leave the files
+# out of collection entirely. Install the extra (`uv sync --extra gui`) to run them.
+collect_ignore = (
+    ["test_dock_widget.py", "test_gemini.py", "test_stitch.py"]
+    if any(importlib.util.find_spec(m) is None for m in ("napari", "qtpy"))
+    else []
+)
 
 
 def pytest_configure(config):

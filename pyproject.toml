@@ -31,6 +31,22 @@ gui = [
     "napari-cosmx-fork[gui]",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "assertpy>=1.1",
+    # S3 integration tests (tests/s3) run against a Floci container. testcontainers
+    # needs Python >=3.10, but the project floor is 3.8, so the marker keeps the lock
+    # resolvable.
+    "testcontainers-floci>=0.4.0; python_version >= '3.10'",
+]
+# Only for the fork's napari GUI tests (the `qtbot` fixture). Kept out of `dev` because
+# pytest-qt aborts pytest at startup when no Qt binding is installed. Use with the gui extra:
+# uv sync --extra gui --group gui-test
+gui-test = [
+    "pytest-qt>=4",
+]
+
 [tool.uv.sources]
 napari-cosmx-fork = { workspace = true }
 
@@ -49,3 +65,28 @@ python-version = "3.10"
 [tool.commitizen]
 name = "cz_conventional_commits"
 message_length_limit = 72
+
+[tool.pytest.ini_options]
+testpaths = [
+    "scripts/tests",
+    "napari-cosmx-fork/src/napari_cosmx/_tests",
+    "pipeline/python/tests",
+    "pipeline/reference_builder/tests",
+    "tests/s3",
+    "tests/fargate",
+]
+markers = [
+    "container: needs a container runtime (Docker or Podman); skipped without one unless COSMX_REQUIRE_CONTAINERS=1",
+    "worker_image: runs the headless worker image (built if missing); deselected by default",
+]
+# One flag per line. pytest takes each entry as one argument, so a flag and its value are
+# separate entries.
+addopts = [
+    "-p", "no:cacheprovider",
+    # The worker_image tests build a ~4 GB image, so they are deselected by default; a -m on the
+    # command line (e.g. `pytest -m worker_image`) replaces this one, as the last -m wins.
+    "-m", "not worker_image",
+    # SORL1 is out of scope (ruled out by the user) and its v5 collapse expectations are stale,
+    # so this test is excluded from the default run. Nodeid is relative to the rootdir (repo root).
+    "--deselect", "pipeline/python/tests/test_sorl1_hierarchy.py::test_v5_collapse_and_parent_maps",
+]

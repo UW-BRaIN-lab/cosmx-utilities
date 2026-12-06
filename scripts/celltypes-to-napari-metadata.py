@@ -45,10 +45,12 @@ import re
 import sys
 from pathlib import Path
 
-import duckdb
 import h5py
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # the shared colour rule sits beside the scripts
+from napari_colors import deterministic_color  # noqa: E402
 
 # Stage 1 builds the obs index as "<slide_id>_F<fov>_C<cell_ID>"; both fields are needed to
 # get back to the flat file's own cell_id. slide_id itself may contain underscores.
@@ -88,6 +90,13 @@ def parse_args() -> argparse.Namespace:
                    help="Also write a <column>_prob column. Off by default: napari-cosmx "
                         "expects every value column to have a paired _color, and a bare "
                         "numeric column has none.")
+    p.add_argument("--drop-columns", default="",
+                   help="Comma-separated columns to remove from the existing file before merging "
+                        "(needs --merge-into). For the placeholder a stitch without AtoMx typing "
+                        "writes: `cell_type` (every cell 'Unassigned') and `hex_color`. Drop BOTH: "
+                        "napari-cosmx falls back to `hex_color` for any column lacking its own "
+                        "`<name>_color`, so a surviving one-value `hex_color` paints such a column "
+                        "a single colour.")
     p.add_argument("--split-spec", type=Path, default=None,
                    help="CSV (label, column, values, new_name) breaking part of a call out "
                         "as its own Napari value — e.g. the cells of one unsupervised "
@@ -131,16 +140,6 @@ def load_typing(path: Path) -> pd.DataFrame:
     return df
 
 
-def deterministic_color(value: str) -> str:
-    """Deterministic hex colour for a label — identical to generate-slide-metadata.py.
-
-    Sharing the implementation matters: a label must keep the same colour whichever script
-    wrote the column, or the same cell type changes colour between layers.
-    """
-    return duckdb.sql("SELECT printf('#%06X', abs(hash($1)) % 16777216)",
-                      params=[value]).fetchall()[0][0]
-
-
 def napari_frame(args, cell_ids: pd.Series, calls: pd.Series,
                  probs: pd.Series) -> pd.DataFrame:
     """Assemble one slide's columns in napari-cosmx's expected shape."""
@@ -178,6 +177,15 @@ def write_slide(args, slide_id: str, out: pd.DataFrame) -> int:
         return len(out)
 
     existing = pd.read_csv(existing_path, dtype=str)
+    to_drop = [c.strip() for c in args.drop_columns.split(",") if c.strip()]
+    if CELL_ID_COLUMN in to_drop:
+        print(f"ERROR: --drop-columns cannot remove the join key '{CELL_ID_COLUMN}'.", file=sys.stderr)
+        sys.exit(1)
+    absent = [c for c in to_drop if c not in existing.columns]
+    if absent:
+        # Not fatal: re-running on a file that was already cleaned should still work.
+        print(f"    note: {existing_path.name} has no column(s) {absent} to drop", file=sys.stderr)
+    existing = existing.drop(columns=[c for c in to_drop if c in existing.columns])
     if CELL_ID_COLUMN not in existing.columns:
         print(f"ERROR: {existing_path} has no '{CELL_ID_COLUMN}' column to join on; "
               f"columns are {list(existing.columns)}", file=sys.stderr)
