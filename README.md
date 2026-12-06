@@ -74,6 +74,11 @@ flowchart LR
 ```
 
 ```bash
+# install mise once (bash: mise.run/bash), then restart your shell
+curl https://mise.run/zsh | sh
+# tools pinned in mise.toml (uv, AWS CLI, ty, Serena, pre-commit, commitizen) + git hooks;
+# .mcp.json registers Serena with Claude Code
+mise trust && mise install
 # install, with the Napari GUI
 uv sync --extra gui
 # preview, then launch one Fargate task per slide

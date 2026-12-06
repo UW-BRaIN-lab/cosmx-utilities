@@ -4,6 +4,8 @@ Stitch CosMx slides into whole-slide mosaics on AWS Fargate, then view them in N
 
 ## Install
 
+Tool versions (uv, AWS CLI) are pinned in [`mise.toml`](../mise.toml): with [mise](https://mise.jdx.dev) installed, run `mise trust && mise install` in the repo. Installing uv yourself works too.
+
 ```bash
 # Install CLI tools (no GUI required)
 uv sync
@@ -125,7 +127,7 @@ Napari needs a graphical session. If your server is headless, use VNC, X-forward
 The `napari-cosmx-fork` is a uv workspace member of this repo, and the top-level wrapper adds dependencies (dask, polars, matplotlib) that the Napari load path uses. Don't install the fork standalone.
 
 ```bash
-# Install uv if needed: https://docs.astral.sh/uv/getting-started/installation/
+# Install uv if needed: `mise install` in the repo, or https://docs.astral.sh/uv/getting-started/installation/
 git clone https://github.com/UW-BRaIN-lab/cosmx-utilities.git
 cd cosmx-utilities
 uv sync --extra gui

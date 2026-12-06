@@ -1,0 +1,22 @@
+# Local development tools. Install mise (https://mise.jdx.dev), then run
+# `mise trust && mise install` in this directory.
+#
+# Python is not pinned here: uv provisions the interpreter that pyproject.toml
+# requires (>=3.8,<3.11) when you run `uv sync`.
+#
+# Local only. The Hyak pipeline runs from Apptainer containers
+# (pipeline/containers/) and Fargate from the GHCR images CI builds.
+[tools]
+uv = "0.13.13"
+aws-cli = "2.43.3"
+# Type checker (`ty check`). Serena runs its own bundled ty for code navigation.
+ty = "1.1.0"
+# Serena (code-navigation MCP server for coding agents) needs Python >=3.11, so
+# it can't be a dev dependency of this <3.11 project; mise installs it as a
+# standalone uv tool with its own interpreter.
+"pypi:serena-agent" = { version = "2.1.0", python = "3.13" }
+
+[env]
+# Keep Serena's own config (trusted projects, language-server downloads, logs) in this
+# clone instead of ~/.serena. Gitignored via .serena/.gitignore.
+SERENA_HOME = "{{config_root}}/.serena/home"
