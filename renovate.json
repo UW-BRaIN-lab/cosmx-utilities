@@ -1,0 +1,47 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates: uv (pyproject.toml/uv.lock), mise.toml tools, .python-version, pre-commit hooks, GitHub Actions and the Dockerfile. Not covered: the Apptainer recipes in pipeline/containers/.",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":enablePreCommit",
+    ":maintainLockFilesWeekly",
+    "schedule:weekly"
+  ],
+  "timezone": "America/Los_Angeles",
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "description": "Keep the version ranges in pyproject.toml (e.g. numpy<2, python<3.11) as written; only move uv.lock within them.",
+      "matchManagers": ["pep621"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
+      "description": "The project, the fork and the Docker image are on Python 3.10; take patch releases only. Moving past 3.10 is a separate upgrade.",
+      "matchManagers": ["pyenv"],
+      "matchDepNames": ["python"],
+      "allowedVersions": "<3.11"
+    },
+    {
+      "description": "One weekly PR for non-major Python dependency updates.",
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "python dependencies (non-major)"
+    },
+    {
+      "description": "One weekly PR for developer tooling: mise.toml tools and pre-commit hooks.",
+      "matchManagers": ["mise", "pre-commit"],
+      "groupName": "developer tooling"
+    },
+    {
+      "description": "commitizen appears twice (mise.toml and .pre-commit-config.yaml); update both together.",
+      "matchPackageNames": ["/commitizen/"],
+      "groupName": "commitizen"
+    },
+    {
+      "description": "One PR for GitHub Actions updates.",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 # Local development tools. Install mise (https://mise.jdx.dev), then run
 # `mise trust && mise install` in this directory.
 #
-# Python is not pinned here: uv provisions the interpreter that pyproject.toml
-# requires (>=3.8,<3.11) when you run `uv sync`.
+# Python is not pinned here: `uv sync` installs the version in .python-version
+# (3.10.x, inside pyproject.toml's >=3.8,<3.11). Renovate (renovate.json) keeps
+# these tool versions and .python-version up to date.
 #
 # Local only. The Hyak pipeline runs from Apptainer containers
 # (pipeline/containers/) and Fargate from the GHCR images CI builds.
