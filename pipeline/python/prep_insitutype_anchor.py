@@ -38,6 +38,13 @@ distinct population its own stratum, so the cap-per-stratum sampling carries it 
 anchor. (--cluster-mode column instead stratifies on an existing obs label, e.g. the
 cohort-wide leiden, for back-compat.)
 
+--sample-mode geosketch replaces the stratified draw with InSituType's own geometric sketch:
+cells are binned into "plaids" by InSituType's geoSketch_get_plaid (pipeline/R/
+geosketch_plaids.R, passed in as --plaids-csv) and --n-cells are drawn with probability
+1 / plaid size (insitutype_geosketch.py), the way insitutype() draws its phase subsets. No
+clustering is involved; compare_anchor_cohorts.py measures what each method kept, cluster by
+cluster. The sidecar then records each cell's plaid instead of a stratum.
+
 Output matches prep_insitutype_inputs.py exactly, so insitutype_typing.R reads it
 unchanged:
   /counts/{data,indices,indptr,shape}  gene counts as CSC (genes x cells) slots
@@ -73,12 +80,18 @@ import h5py
 import numpy as np
 import pandas as pd
 
+from insitutype_geosketch import plaid_summary, sample_from_plaids
+
 REP_KEY = "X_pearson_pca"
 
 # Match stage 3c (cluster_embedding.py): the vignette clusters at high resolution
 # "with the plan to condense afterwards". Applied per-slide here.
 DEFAULT_RESOLUTION = 1.2
 DEFAULT_N_NEIGHBORS = 15
+
+SAMPLE_STRATIFIED = "stratified"
+SAMPLE_GEOSKETCH = "geosketch"
+PLAID_COL = "plaid"
 
 
 def parse_args() -> argparse.Namespace:
@@ -94,6 +107,17 @@ def parse_args() -> argparse.Namespace:
                    help="per-slide: Leiden-cluster each slide on obsm[--rep-key] and "
                         "stratify on those labels (default). column: stratify on an "
                         "existing obs column (--cluster-key).")
+    p.add_argument("--sample-mode", choices=(SAMPLE_STRATIFIED, SAMPLE_GEOSKETCH),
+                   default=SAMPLE_STRATIFIED,
+                   help="stratified: capped draw per (slide x cluster) stratum (default). "
+                        "geosketch: InSituType geometric-sketch draw of --n-cells cells from "
+                        "the plaids in --plaids-csv; --cluster-mode and the cap are unused.")
+    p.add_argument("--plaids-csv", type=Path, default=None,
+                   help="cell_id,plaid for every cell (pipeline/R/geosketch_plaids.R); "
+                        "required for --sample-mode geosketch.")
+    p.add_argument("--n-cells", type=int, default=0,
+                   help="Anchor size for --sample-mode geosketch (required there). To test "
+                        "against an existing anchor, use that anchor's cell count.")
     p.add_argument("--rep-key", default=REP_KEY,
                    help=f"obsm embedding to cluster per slide (default {REP_KEY}).")
     p.add_argument("--resolution", type=float, default=DEFAULT_RESOLUTION,
@@ -112,7 +136,10 @@ def parse_args() -> argparse.Namespace:
                         "did not finish in 5.5h).")
     p.add_argument("--seed", type=int, default=0,
                    help="RNG seed for subsampling and per-slide clustering.")
-    return p.parse_args()
+    args = p.parse_args()
+    if args.sample_mode == SAMPLE_GEOSKETCH and (args.n_cells <= 0 or args.plaids_csv is None):
+        p.error("--sample-mode geosketch needs --n-cells > 0 and --plaids-csv")
+    return args
 
 
 def _write_strings(grp, name: str, values: np.ndarray) -> None:
@@ -205,6 +232,41 @@ def main() -> None:
               file=sys.stderr)
         sys.exit(1)
 
+    if args.sample_mode == SAMPLE_GEOSKETCH:
+        idx, record_key = geosketch_rows(adata, args)
+    else:
+        idx, record_key = stratified_rows(adata, args)
+
+    write_anchor(adata, idx, args, record_key)
+
+
+def geosketch_rows(adata: ad.AnnData, args: argparse.Namespace) -> tuple[np.ndarray, str]:
+    """InSituType's geosketch draw from precomputed plaids; records each cell's plaid in obs."""
+    plaids = pd.read_csv(args.plaids_csv, dtype={"cell_id": str})
+    plaid_of = plaids.set_index("cell_id")["plaid"].reindex(adata.obs_names.astype(str))
+    if plaid_of.isna().any():
+        print(f"ERROR: {int(plaid_of.isna().sum()):,} cells have no plaid in {args.plaids_csv}; "
+              f"it was built from a different AnnData", file=sys.stderr)
+        sys.exit(1)
+    plaid_ids = plaid_of.to_numpy(dtype=np.int64)
+    summary = plaid_summary(plaid_ids)
+    print(f"Plaids: {summary['n_plaids']:,}; cells per plaid median {summary['median_cells']:g}, "
+          f"mean {summary['mean_cells']:.2f}, max {summary['max_cells']:,}; "
+          f"{summary['share_cells_alone']:.1%} of cells alone in their plaid "
+          f"(all alone = a random draw)")
+    adata.obs[PLAID_COL] = plaid_ids
+    idx = sample_from_plaids(plaid_ids, args.n_cells, seed=args.seed)
+    print(f"Anchor: {idx.size:,} / {adata.n_obs:,} cells ({idx.size / adata.n_obs:.1%}), "
+          f"drawn with probability 1 / plaid size")
+    per_slide = adata.obs[args.slide_key].iloc[idx].value_counts()
+    print(f"Anchor cells per slide: min {per_slide.min():,}, "
+          f"median {int(per_slide.median()):,}, max {per_slide.max():,} "
+          f"over {per_slide.size} of {adata.obs[args.slide_key].nunique()} slides")
+    return idx, PLAID_COL
+
+
+def stratified_rows(adata: ad.AnnData, args: argparse.Namespace) -> tuple[np.ndarray, str]:
+    """Capped draw per (slide x cluster) stratum; returns the rows and the stratum column."""
     if args.cluster_mode == "per-slide":
         print(f"Per-slide Leiden on obsm['{args.rep_key}'] "
               f"(resolution={args.resolution}, k={args.n_neighbors})")
@@ -226,7 +288,19 @@ def main() -> None:
     print(f"Anchor: {len(idx):,} / {adata.n_obs:,} cells "
           f"({len(idx) / adata.n_obs:.1%}) from {n_strata:,} "
           f"(slide x {cluster_key}) strata; cap {args.cap_per_stratum}")
+    # Per-stratum anchor coverage — confirm the cap left every stratum represented
+    # (especially the rare, patient-private ones the de-novo step must see).
+    per_stratum = adata.obs.iloc[idx].groupby([args.slide_key, cluster_key],
+                                               observed=True).size()
+    print(f"Anchor cells per stratum: min {per_stratum.min():,}, "
+          f"median {int(per_stratum.median()):,}, max {per_stratum.max():,}")
+    return idx, cluster_key
 
+
+def write_anchor(adata: ad.AnnData, idx: np.ndarray, args: argparse.Namespace,
+                 record_key: str) -> None:
+    """Write the anchor rows in InSituType input format plus the anchor_cells.csv sidecar
+    (cell_id, slide, and the stratum or sketch cube each cell was drawn from)."""
     # Materialise only the selected rows (backed row-subset read).
     sub = adata[idx].to_memory()
 
@@ -235,13 +309,6 @@ def main() -> None:
     if not gene_mask.any() or not neg_mask.any():
         print("ERROR: need both gene and negprobe probe_types in var.", file=sys.stderr)
         sys.exit(1)
-
-    # Per-stratum anchor coverage — confirm the cap left every stratum represented
-    # (especially the rare, patient-private ones the de-novo step must see).
-    per_stratum = sub.obs.groupby([args.slide_key, cluster_key],
-                                  observed=True).size()
-    print(f"Anchor cells per stratum: min {per_stratum.min():,}, "
-          f"median {int(per_stratum.median()):,}, max {per_stratum.max():,}")
 
     X = sub.X.tocsr()
     neg = np.asarray(X[:, neg_mask].mean(axis=1)).ravel().astype(np.float64)
@@ -269,7 +336,7 @@ def main() -> None:
         f.create_dataset("neg", data=neg)
 
     sidecar = args.output.with_name("anchor_cells.csv")
-    sub.obs[[args.slide_key, cluster_key]].rename_axis("cell_id").to_csv(sidecar)
+    sub.obs[[args.slide_key, record_key]].rename_axis("cell_id").to_csv(sidecar)
     print(f"Wrote {sidecar} (anchor cell -> slide/cluster record)")
     print(f"Done. anchor = {len(cell_id):,} cells x {len(genes)} genes.")
 

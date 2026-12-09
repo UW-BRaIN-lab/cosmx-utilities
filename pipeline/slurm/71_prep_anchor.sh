@@ -10,7 +10,22 @@
 #
 # Tune the anchor size with CAP_PER_STRATUM (cells per slide x cluster stratum); tune
 # the per-slide clustering with RESOLUTION / N_NEIGHBORS.
-# Required env (pipeline/.env): KOPAH_*, APPTAINER_RSC (run with --nv).
+#
+# GEOSKETCH TEST (SAMPLE_MODE=geosketch): draw the anchor with InSituType's own geometric
+# sketch instead, the way insitutype() draws its phase subsets:
+#   1. export_embedding.py      the first N_PCS (default 20) scPearsonPCA PCs  -> embedding.h5
+#   2. geosketch_plaids.R       InSituType::geoSketch_get_plaid, target N_PLAIDS (default 10000,
+#                               insitutype()'s n_benchmark_cells) -> plaids.csv (cell_id, plaid)
+#   3. prep_insitutype_anchor   draw N_CELLS with probability 1 / plaid size
+# N_CELLS defaults to the size of the current anchor (${REFERENCE_ANCHOR_DIR}/anchor/
+# anchor_cells.csv). Output goes to its own stage dir (default stage4_anchor_geosketch; the job
+# refuses to write over the reference anchor), and is compared with the reference anchor cluster
+# by cluster (compare_anchor_cohorts.py -> ${STAGE4}/anchor/compare/). The log's "cells per
+# plaid" line says how coarse the plaids came out (1 cell per plaid = a random draw). Fit it with
+# 72 and match it with 72b:
+#   jid=$(SAMPLE_MODE=geosketch sbatch --parsable pipeline/slurm/71_prep_anchor.sh)
+# Required env (pipeline/.env): KOPAH_*, APPTAINER_RSC (run with --nv); geosketch also needs
+# APPTAINER_INSITUTYPE.
 
 #SBATCH --job-name=cosmx-prep-anchor
 #SBATCH --account=glioblastoma
@@ -45,8 +60,19 @@ fi
 source "${PIPELINE_DIR}/slurm/_load_env.sh"
 
 STAGE3="${STAGE3_DIR:-stage3}"
+SAMPLE_MODE="${SAMPLE_MODE:-stratified}"
+# The anchor the current reference was fitted on; a geosketch test is sized and compared to it.
+REFERENCE_ANCHOR_DIR="${REFERENCE_ANCHOR_DIR:-stage4_anchor}"
 # Isolate the reference-rebuild outputs under their own stage dir (anchor input + fit).
-STAGE4="${STAGE4_DIR:-stage4_anchor}"
+if [[ "$SAMPLE_MODE" == "geosketch" ]]; then
+    STAGE4="${STAGE4_DIR:-stage4_anchor_geosketch}"
+    if [[ "$STAGE4" == "$REFERENCE_ANCHOR_DIR" ]]; then
+        echo "ERROR: STAGE4_DIR=${STAGE4} would overwrite the reference anchor" >&2
+        exit 1
+    fi
+else
+    STAGE4="${STAGE4_DIR:-stage4_anchor}"
+fi
 CLUSTERED="${CLUSTERED_BASENAME:-cosmx_clustered.h5ad}"
 
 : "${APPTAINER_RSC:?must be set in pipeline/.env}"
@@ -63,11 +89,39 @@ echo "Staging ${CLUSTERED} from Kopah..."
 s5cmd cp "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE3}/${CLUSTERED}" \
     "$WORK/${CLUSTERED}"
 
+SAMPLE_ARGS=(--sample-mode "$SAMPLE_MODE")
+if [[ "$SAMPLE_MODE" == "geosketch" ]]; then
+    s5cmd cp "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${REFERENCE_ANCHOR_DIR}/anchor/anchor_cells.csv" \
+        "$WORK/reference_anchor_cells.csv"
+    N_CELLS="${N_CELLS:-$(( $(wc -l < "$WORK/reference_anchor_cells.csv") - 1 ))}"
+    echo "Geosketch anchor of ${N_CELLS} cells (reference anchor: ${REFERENCE_ANCHOR_DIR})"
+    : "${APPTAINER_INSITUTYPE:?must be set in pipeline/.env for SAMPLE_MODE=geosketch}"
+
+    apptainer exec \
+        --bind "${PIPELINE_DIR}:${PIPELINE_DIR}" \
+        --bind "${WORK}:${WORK}" \
+        "$APPTAINER_RSC" \
+        python -u "${PIPELINE_DIR}/python/export_embedding.py" \
+            --h5ad "$WORK/${CLUSTERED}" \
+            --output "$WORK/embedding.h5" \
+            --n-pcs "${N_PCS:-20}"
+    apptainer exec \
+        --bind "${PIPELINE_DIR}:${PIPELINE_DIR}" \
+        --bind "${WORK}:${WORK}" \
+        "$APPTAINER_INSITUTYPE" \
+        Rscript "${PIPELINE_DIR}/R/geosketch_plaids.R" \
+            "$WORK/embedding.h5" "$WORK/plaids.csv" "${N_PLAIDS:-10000}" "${N_PCS:-20}"
+    s5cmd cp "$WORK/plaids.csv" \
+        "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE4}/anchor/plaids.csv"
+    SAMPLE_ARGS+=(--n-cells "$N_CELLS" --plaids-csv "$WORK/plaids.csv")
+fi
+
 apptainer exec --nv \
     --bind "${PIPELINE_DIR}:${PIPELINE_DIR}" \
     --bind "${WORK}:${WORK}" \
     "$APPTAINER_RSC" \
     python -u "${PIPELINE_DIR}/python/prep_insitutype_anchor.py" \
+        "${SAMPLE_ARGS[@]}" \
         --clustered-h5ad "$WORK/${CLUSTERED}" \
         --output "$WORK/anchor_input.h5" \
         --cluster-mode "${CLUSTER_MODE:-per-slide}" \
@@ -84,4 +138,18 @@ s5cmd cp "$WORK/anchor_input.h5" \
 s5cmd cp "$WORK/anchor_cells.csv" \
     "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE4}/anchor/anchor_cells.csv"
 
-echo "Done: PASS 1 anchor input."
+if [[ "$SAMPLE_MODE" == "geosketch" ]]; then
+    apptainer exec \
+        --bind "${PIPELINE_DIR}:${PIPELINE_DIR}" \
+        --bind "${WORK}:${WORK}" \
+        "$APPTAINER_RSC" \
+        python -u "${PIPELINE_DIR}/python/compare_anchor_cohorts.py" \
+            --clustered-h5ad "$WORK/${CLUSTERED}" \
+            --reference-anchor-cells "$WORK/reference_anchor_cells.csv" \
+            --test-anchor-cells "$WORK/anchor_cells.csv" \
+            --output-dir "$WORK/compare"
+    s5cmd cp "$WORK/compare/*" \
+        "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE4}/anchor/compare/"
+fi
+
+echo "Done: PASS 1 anchor input (${SAMPLE_MODE}) -> ${STAGE4}."
