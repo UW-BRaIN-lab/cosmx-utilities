@@ -45,6 +45,11 @@ EXPRMAT_NONGENE_COLS = ("fov", "cell_ID")
 NEGPROBE_PREFIXES = ("Negative", "NegPrb", "Neg")
 FALSECODE_PREFIXES = ("SystemControl", "FalseCode", "Falsecode")
 
+# AtoMx annotation columns. Read as text: a slide that mixes donor numbers with labels (Case
+# 7706 next to Case "Nerve") would otherwise parse chunk by chunk into a column of mixed ints
+# and strings, which h5ad cannot write.
+ANNOTATION_COLS = ("Case", "Block", "Region")
+
 MANIFEST_FIELDS = (
     "run_uuid",
     "run_date",
@@ -128,6 +133,13 @@ def apply_fov_annotations(obs: pd.DataFrame, table: Path, slide_id: str) -> pd.D
     return obs
 
 
+def read_metadata(path: Path) -> pd.DataFrame:
+    """The flat-file metadata, with the AtoMx annotation columns and cell_ID as text."""
+    header = pd.read_csv(path, nrows=0).columns
+    text_cols = {c: str for c in (*ANNOTATION_COLS, "cell_ID") if c in header}
+    return pd.read_csv(path, dtype=text_cols)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--flatfiles-dir", type=Path, required=True,
@@ -158,8 +170,7 @@ def main() -> None:
     cell_index, counts, gene_names = read_expr_mat(expr_path)
 
     print(f"Reading {meta_path.name}")
-    metadata = pd.read_csv(meta_path)
-    metadata["cell_ID"] = metadata["cell_ID"].astype(str)
+    metadata = read_metadata(meta_path)
 
     # Align metadata to expression-matrix row order by (fov, cell_ID).
     cell_index["_row_idx"] = np.arange(len(cell_index))
