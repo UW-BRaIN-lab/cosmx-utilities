@@ -101,7 +101,38 @@ def test_without_the_optional_flags_only_the_two_original_columns_are_added():
         assert added == {"cell_type", "insitutype_prob"}
 
 
+def test_an_unclustered_slide_is_typed_without_leiden_or_umap():
+    """A slide typed on its own (7706-A7) writes back onto its 3a AnnData: no leiden, no UMAP."""
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        clustered, result, _, _ = _write_inputs(tmp)
+        qc_only = ad.read_h5ad(clustered)
+        del qc_only.obsm["X_umap"]
+        qc_only.obs = qc_only.obs.drop(columns="leiden")
+        combined_qc = tmp / "combined_qc.h5ad"
+        qc_only.write_h5ad(combined_qc)
+        out, plots = tmp / "typed.h5ad", tmp / "qc_plots"
+        base = [sys.executable, str(SCRIPT), "--clustered-h5ad", str(combined_qc),
+                "--insitutype-h5", str(result), "--output", str(out)]
+
+        proc = subprocess.run(base + ["--qc-plots-dir", str(plots)], capture_output=True, text=True)
+        print(proc.stdout, proc.stderr)
+        assert proc.returncode == 0, proc.stderr
+        typed = ad.read_h5ad(out)
+        print(typed.obs.to_string())
+        assert typed.obs["cell_type"].tolist()[:4] == list(TYPED.values())
+        assert pd.isna(typed.obs.loc["c4", "cell_type"])
+        assert "leiden" not in typed.obs and "X_umap" not in typed.obsm
+        assert "no UMAP-by-cell_type plot" in proc.stdout
+        assert not plots.exists() or not any(plots.iterdir()), "no plot without a UMAP"
+
+        refused = subprocess.run(base + ["--opc-labels", OPC_LABEL], capture_output=True, text=True)
+        print(refused.stderr)
+        assert refused.returncode != 0 and "needs obs['leiden']" in refused.stderr
+
+
 if __name__ == "__main__":
     test_cli_writes_final_label_columns_donor_groups_and_opc_flag()
     test_without_the_optional_flags_only_the_two_original_columns_are_added()
+    test_an_unclustered_slide_is_typed_without_leiden_or_umap()
     print("OK")
