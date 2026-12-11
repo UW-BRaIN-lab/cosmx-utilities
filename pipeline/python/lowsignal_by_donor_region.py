@@ -35,10 +35,11 @@ DEPTH_COL = "total_counts"
 TUMOUR_REGIONS = {"Tumor bulk": "bulk", "Infiltrating edge": "edge"}
 
 
-def read_obs(path: Path) -> pd.DataFrame:
-    """Donor, region, label and depth for every cell, with a boolean low_signal column."""
+def read_obs(path: Path, extra: tuple[str, ...] = ()) -> pd.DataFrame:
+    """Donor, region, label, depth and any `extra` obs columns for every cell, with a boolean
+    low_signal column."""
     obs = ad.read_h5ad(path, backed="r").obs
-    needed = (DONOR_COL, REGION_COL, LABEL_COL, DEPTH_COL)
+    needed = (DONOR_COL, REGION_COL, LABEL_COL, DEPTH_COL, *extra)
     missing = [c for c in needed if c not in obs.columns]
     if missing:
         raise SystemExit(f"ERROR: {path} obs lacks {missing}; present: {list(obs.columns)}")
