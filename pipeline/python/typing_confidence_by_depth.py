@@ -117,7 +117,7 @@ def confidence_stats(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     return table
 
 
-def _parse_named(specs: list[str], flag: str) -> dict[str, Path]:
+def parse_named(specs: list[str], flag: str) -> dict[str, Path]:
     named = {}
     for spec in specs:
         name, sep, path = spec.partition("=")
@@ -151,8 +151,8 @@ def main() -> None:
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
 
-    typed = _parse_named(args.typed, "--typed")
-    summaries = _parse_named(args.summaries, "--summaries")
+    typed = parse_named(args.typed, "--typed")
+    summaries = parse_named(args.summaries, "--summaries")
     pair = tuple(args.pair.split(":", 1))
     unknown = [n for n in pair if n not in typed or n not in summaries]
     if len(pair) != 2 or unknown:
