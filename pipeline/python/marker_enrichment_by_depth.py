@@ -14,9 +14,17 @@ group of cells, the marker fraction is the share of the group's gene counts that
 so 1 means "no more T-like than an average cell at this depth". The null is the same ratio
 for the cohort's Low_signal cells in that bin: what T's markers look like in cells left untyped.
 
-Reading it: if a cohort's shallow T calls are real, their enrichment holds up from deep to
-shallow bins and stays well above the Low_signal null. If weak cells were typed anyway, the
-shallow enrichment sags toward the null.
+Reading it: within a cohort, real shallow T calls keep their enrichment from deep to shallow
+bins and stay well above the Low_signal null; if weak cells were typed anyway, the shallow
+enrichment sags toward the null.
+
+Across cohorts, compare the RAW marker share (marker_frac), not the enrichment. Enrichment is
+relative to each cohort's own bin, so two cohorts with different bin compositions (e.g. one
+with far more Low_signal cells) get different denominators. The printed summary therefore
+reports raw_ratio = marker_frac(A) / marker_frac(B) per type and bin, plus baseline_ratio (the
+ratio of the two bins' all-cell marker shares) to show how far the denominators differ. A raw
+ratio below 1 at every depth means A's cells only partly express the type as defined, i.e. a
+reference-fit mismatch; one that sags only in shallow bins points at weak shallow calls.
 
 Selection bias: a cell is called T because its counts fit T's profile, so some enrichment is
 built in, and more so for shallow cells, where a few counts decide. That bias is the same for
@@ -167,29 +175,65 @@ def _bin_floor(depth_bin: str) -> int:
     return int(depth_bin.split("-")[0].rstrip("+"))
 
 
-def _print_summary(table: pd.DataFrame, name_a: str, name_b: str) -> None:
-    big = table[table["n_cells"] >= MIN_GROUP_CELLS]
+def compare_cohorts(table: pd.DataFrame, name_a: str, name_b: str) -> pd.DataFrame:
+    """Cell type x depth bin rows present in both cohorts with >= MIN_GROUP_CELLS cells each:
+    raw marker share ratio A/B, the ratio of the two bin baselines, and both enrichments."""
+    big = table[table["n_cells"] >= MIN_GROUP_CELLS].assign(
+        baseline=lambda t: t["marker_frac"] / t["enrichment"])
     wide = big.pivot_table(index=[LABEL_COL, DEPTH_BIN_COL], columns="cohort",
-                           values=["enrichment", "low_signal_null"], observed=True)
+                           values=["marker_frac", "baseline", "enrichment", "low_signal_null", "n_cells"],
+                           observed=True)
     wide.columns = [f"{stat}:{cohort}" for stat, cohort in wide.columns]
-    ratio_col = f"enrichment:{name_a}"
-    if ratio_col not in wide or f"enrichment:{name_b}" not in wide:
+    needed = [f"marker_frac:{name_a}", f"marker_frac:{name_b}"]
+    if any(c not in wide for c in needed):
+        return pd.DataFrame()
+    wide = wide.dropna(subset=needed)
+    wide["raw_ratio"] = wide[f"marker_frac:{name_a}"] / wide[f"marker_frac:{name_b}"]
+    wide["baseline_ratio"] = wide[f"baseline:{name_a}"] / wide[f"baseline:{name_b}"]
+    return wide
+
+
+def _per_bin(wide: pd.DataFrame, weight_col: str) -> pd.DataFrame:
+    rows = {}
+    for depth_bin, sub in wide.groupby(level=DEPTH_BIN_COL, observed=True):
+        rows[depth_bin] = {"n_types": len(sub),
+                           "median_raw_ratio": sub["raw_ratio"].median(),
+                           "cell_weighted_raw_ratio": np.average(sub["raw_ratio"], weights=sub[weight_col]),
+                           "median_baseline_ratio": sub["baseline_ratio"].median()}
+    summary = pd.DataFrame.from_dict(rows, orient="index")
+    return summary.loc[sorted(summary.index, key=_bin_floor)]
+
+
+def _print_summary(table: pd.DataFrame, name_a: str, name_b: str, split_suffix: str) -> None:
+    wide = compare_cohorts(table, name_a, name_b)
+    if wide.empty:
         print("\nToo few cells to compare the two cohorts.")
         return
-    wide["ratio_A_over_B"] = wide[ratio_col] / wide[f"enrichment:{name_b}"]
-    print(f"\nMedian over cell types of {name_a} enrichment / {name_b} enrichment, per depth bin "
-          f"(types with >= {MIN_GROUP_CELLS} cells in both; 1 = same marker support):")
-    per_bin = wide["ratio_A_over_B"].groupby(level=DEPTH_BIN_COL, observed=True)
-    summary = pd.DataFrame({"median_ratio": per_bin.median(), "n_types": per_bin.count()})
-    summary = summary.loc[sorted(summary.index, key=_bin_floor)]
-    with pd.option_context("display.float_format", "{:.3f}".format):
-        print(summary.to_string())
+    weight_col = f"n_cells:{name_a}"
+    print(f"\n{name_a} / {name_b} RAW marker share of each type's own markers, per depth bin "
+          f"(types with >= {MIN_GROUP_CELLS} cells in both; 1 = same marker support; cell-weighted by "
+          f"{name_a} cells). baseline_ratio = ratio of the two bins' all-cell marker shares: far from 1 "
+          f"means the enrichment columns are skewed by the bins' composition, so trust the raw ratio.")
+    groups = {"all types": wide}
+    if split_suffix:
+        is_suffixed = wide.index.get_level_values(LABEL_COL).str.endswith(split_suffix)
+        groups = {"all types": wide, f"*{split_suffix}": wide[is_suffixed],
+                  f"not *{split_suffix}": wide[~is_suffixed]}
+    for label, sub in groups.items():
+        if sub.empty:
+            continue
+        total = np.average(sub["raw_ratio"], weights=sub[weight_col])
+        print(f"\n{label}: {int(sub[weight_col].sum()):,} {name_a} cells, overall cell-weighted raw ratio "
+              f"{total:.3f}")
+        with pd.option_context("display.float_format", "{:.3f}".format):
+            print(_per_bin(sub, weight_col).to_string())
 
     counts = table[table["cohort"] == name_a].groupby(LABEL_COL)["n_cells"].sum()
     top = counts.sort_values(ascending=False).index[:N_TYPES_PRINTED]
-    print(f"\nPer cell type ({N_TYPES_PRINTED} largest in {name_a}): enrichment vs the Low_signal null")
-    cols = [f"enrichment:{name_a}", f"enrichment:{name_b}",
-            f"low_signal_null:{name_a}", f"low_signal_null:{name_b}"]
+    print(f"\nPer cell type ({N_TYPES_PRINTED} largest in {name_a}): raw ratio, and each cohort's "
+          f"enrichment vs its Low_signal null")
+    cols = ["raw_ratio", f"enrichment:{name_a}", f"low_signal_null:{name_a}",
+            f"enrichment:{name_b}", f"low_signal_null:{name_b}"]
     for cell_type in top:
         if cell_type not in wide.index.get_level_values(LABEL_COL):
             continue
@@ -204,6 +248,9 @@ def main() -> None:
     p.add_argument("--typed", action="append", required=True, metavar="COHORT=H5AD")
     p.add_argument("--pair", required=True, metavar="A:B", help="cohort A whole vs cohort B's tumour regions")
     p.add_argument("--profiles", type=Path, required=True, help="reference profile CSV (genes x types)")
+    p.add_argument("--split-suffix", default="",
+                   help="also summarise types whose name ends with this suffix (e.g. _denovo) "
+                        "separately from the rest")
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
 
@@ -227,7 +274,7 @@ def main() -> None:
     marker_path = args.output.with_name(f"{args.output.stem}_markers.csv")
     pd.DataFrame([(t, g) for t, genes in markers.items() for g in genes],
                  columns=[LABEL_COL, "gene"]).to_csv(marker_path, index=False)
-    _print_summary(table, *pair)
+    _print_summary(table, *pair, args.split_suffix)
     print(f"\nWrote {args.output} and {marker_path}")
 
 
