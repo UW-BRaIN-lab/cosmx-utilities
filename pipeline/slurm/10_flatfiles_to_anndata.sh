@@ -60,6 +60,18 @@ source "${PIPELINE_DIR}/slurm/_load_env.sh"
 # neither the caller nor .env supplied one.
 MANIFEST="${MANIFEST:-${PIPELINE_DIR}/manifest.csv}"
 
+# Say which it is. `${FOV_ANNOTATIONS:+...}` expands to nothing when the knob is unset, so an
+# unannotated run and an annotated one produce identical logs, and the only trace is a line
+# that did NOT appear. On 2026-12-11 that cost a full 12-slide rebuild: .env defined no
+# FOV_ANNOTATIONS, every slide kept the stale AtoMx Region, and the output looked like success.
+if [[ -n "${FOV_ANNOTATIONS:-}" ]]; then
+    FOV_CSV="${PIPELINE_DIR}/${FOV_ANNOTATIONS}"
+    [[ -f "$FOV_CSV" ]] || { echo "ERROR: FOV_ANNOTATIONS set but no such file: $FOV_CSV" >&2; exit 1; }
+    echo "FOV annotations: applying ${FOV_ANNOTATIONS}"
+else
+    echo "FOV annotations: NONE set -- Region stays as the flat files exported it"
+fi
+
 # Manifest columns (kept in sync with SlideManifestRow in build_manifest.py):
 #   1 export_batch
 #   2 slide_id
