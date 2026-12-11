@@ -61,3 +61,21 @@ Excitatory_neuron / Inhibitory_neuron.
 
 85/85b read the hierarchy from the repo but stage the PROFILE MATRIX from Kopah `reference/`, so upload it before
 submitting: `s5cmd cp pipeline/reference/insitutree_profiles_k27.csv s3://$KOPAH_BUCKET/$KOPAH_PREFIX/reference/`.
+
+### Reading the k27 labels of shallow cells: below 100 counts, compartment level only
+
+For cells with `total_counts < 100`, read the InSituTree label at the **compartment** level only: the top level
+of `../insitutree_hierarchy_k27.json` (`Astro_AC_MES`, `OPC_NPC`, `Oligodendrocyte`, `Neuron`, `Vascular`,
+`Myeloid`, `Lymphoid`, `Low_signal`). Don't count, plot or compare their leaf types (e.g. `OPC-like` vs
+`OPC_denovo`) as if they were resolved. Roll them up to their compartment, or leave them out of leaf-level results.
+
+Why (`slurm/85g_typing_confidence_by_depth.sh`, run 2026-12-10 on the surgical arm and the postmortem k27 run's
+tumour regions): below 100 counts, 51% of surgical and 36.5% of postmortem typed cells have a leaf posterior
+(`obs.insitutype_prob`) under 0.8, against 2–15% in deeper bins. The compartment-level posterior
+(`probs_annotLevel_1` in 85b's `per_slide_summaries/`) stays high there (median 0.97–0.99). The leaf posterior only
+weighs sibling leaves, so a shaky leaf call doesn't make the compartment call shaky. This affects 30,154 surgical
+cells (2.3%) and 425,035 postmortem tumour-region cells.
+
+The 100–200 bin is borderline (leaf posterior under 0.8 for 34% surgical, 20% postmortem): flag any leaf-level result
+that leans on it. Confidence is necessary, not sufficient, because InSituType posteriors saturate near 1;
+`slurm/85h_marker_enrichment_by_depth.sh` checks the shallow calls against each type's reference markers.
