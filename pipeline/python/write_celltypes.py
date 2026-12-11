@@ -12,6 +12,11 @@ and leiden retained. Downstream marker/compare tooling then re-renders by cell t
 the existing one-flag flip (marker_pseudobulk.py --group-key cell_type). A UMAP coloured
 by cell_type is emitted for review via the shared plot_qc.make_qc_plots.
 
+A slide typed on its own, outside a clustered cohort (7706-A7), passes the stage-3a
+combined_qc.h5ad instead: a PCA and Leiden of one slide would not be comparable with the
+cohort's. The typed AnnData then has no leiden or UMAP, the QC plot is skipped, and
+--opc-labels is refused because its rule reads Leiden.
+
 Optional, for a typed AnnData that can be handed to someone else:
 
   --label-map NAME=CSV   add obs cell_type_<NAME> by mapping cell_type through a (leaf, collapsed_label)
@@ -45,6 +50,7 @@ from export_cell_labels import DONOR_COLUMNS, opc_confident
 from plot_qc import make_qc_plots
 
 DONOR_OBS_KEY = "Region"
+UMAP_KEY = "X_umap"
 OPC_RUN_NAME = "typed"
 
 
@@ -52,7 +58,8 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--clustered-h5ad", type=Path, required=True,
-                   help="cosmx_clustered.h5ad from stage 3c (obs has leiden + UMAP).")
+                   help="cosmx_clustered.h5ad from stage 3c (obs has leiden + UMAP), or "
+                        "combined_qc.h5ad from stage 3a for a slide typed without clustering.")
     p.add_argument("--insitutype-h5", type=Path, required=True,
                    help="insitutype_result.h5 from stage 4b.")
     p.add_argument("--output", type=Path, required=True,
@@ -136,13 +143,17 @@ def main() -> None:
     if args.annotations is not None:
         add_donor_annotations(adata.obs, pd.read_csv(args.annotations, dtype=str))
     if args.opc_labels:
+        if "leiden" not in adata.obs:
+            sys.exit("--opc-labels needs obs['leiden'], which an unclustered AnnData does not have")
         add_opc_confident(adata.obs, args.opc_labels.split(","))
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     print(f"Writing {args.output}")
     adata.write_h5ad(args.output, compression="gzip")
 
-    if args.qc_plots_dir is not None:
+    if args.qc_plots_dir is not None and UMAP_KEY not in adata.obsm:
+        print(f"No {UMAP_KEY} in the input (unclustered), so no UMAP-by-cell_type plot")
+    elif args.qc_plots_dir is not None:
         print(f"Rendering UMAP-by-cell_type to {args.qc_plots_dir}")
         make_qc_plots(adata, ["cell_type"], args.qc_plots_dir)
 

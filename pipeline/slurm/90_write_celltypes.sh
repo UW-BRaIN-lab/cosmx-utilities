@@ -16,6 +16,10 @@
 #   STAGE3_DIR=stage4 GROUP_KEY=cell_type CLUSTERED_BASENAME=cosmx_typed.h5ad \
 #       sbatch pipeline/slurm/50_marker_heatmap.sh
 #
+# A slide typed on its own, without stage 3b/3c, writes back onto its stage-3a file instead
+# (no leiden or UMAP; OPC_LABELS is refused):
+#   STAGE3_DIR=stage3_7706a7 CLUSTERED_BASENAME=combined_qc.h5ad sbatch pipeline/slurm/90_write_celltypes.sh
+#
 # Optional env, for a typed AnnData that can be handed to someone else (see write_celltypes.py):
 #   LABEL_MAPS   space-separated NAME=repo-relative-CSV; adds obs cell_type_<NAME> (e.g. v5=...rename.csv)
 #   ANNOTATIONS  repo-relative FOV table; adds case_broad, case_group, sorl1_mutation to obs
@@ -60,7 +64,8 @@ fi
 # shellcheck disable=SC1091
 source "${PIPELINE_DIR}/slurm/_load_env.sh"
 
-# Read cosmx_clustered from the stage-3 dir; write the typed AnnData under stage-4 dir.
+# Read the clustered (or, for an unclustered slide, the 3a) AnnData from the stage-3 dir;
+# write the typed AnnData under the stage-4 dir.
 STAGE3="${STAGE3_DIR:-stage3}"
 STAGE4="${STAGE4_DIR:-stage4}"
 # Which typing result to write back. Defaults to the InSituType result; an InSituTree run
@@ -70,6 +75,7 @@ RESULT_BASENAME="${RESULT_BASENAME:-insitutype_result.h5}"
 # The InSituTree calls are a SECOND typing of the same cells, so they must not land on
 # the InSituType run's file. Name the output and the QC sub-dir per typing.
 TYPED_BASENAME="${TYPED_BASENAME:-cosmx_typed.h5ad}"
+CLUSTERED_BASENAME="${CLUSTERED_BASENAME:-cosmx_clustered.h5ad}"
 QC_SUBDIR="${QC_SUBDIR:-qc_plots}"
 
 : "${APPTAINER_RSC:?must be set in pipeline/.env}"
@@ -90,8 +96,8 @@ export AWS_ACCESS_KEY_ID="$KOPAH_ACCESS_KEY_ID"
 export AWS_SECRET_ACCESS_KEY="$KOPAH_SECRET_ACCESS_KEY"
 export S3_ENDPOINT_URL="$KOPAH_ENDPOINT_URL"
 
-echo "Staging clustered AnnData + typing result (${RESULT_BASENAME}) from Kopah..."
-s5cmd cp "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE3}/cosmx_clustered.h5ad" \
+echo "Staging ${STAGE3}/${CLUSTERED_BASENAME} + typing result (${RESULT_BASENAME}) from Kopah..."
+s5cmd cp "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE3}/${CLUSTERED_BASENAME}" \
     "$WORK/cosmx_clustered.h5ad"
 s5cmd cp "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE4}/${RESULT_BASENAME}" \
     "$WORK/typing_result.h5"
