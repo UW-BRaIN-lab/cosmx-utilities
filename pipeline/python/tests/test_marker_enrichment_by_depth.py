@@ -18,6 +18,8 @@ must be excluded.
 Runnable under pytest or directly:
     python pipeline/python/tests/test_marker_enrichment_by_depth.py
 """
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
@@ -114,6 +116,31 @@ def test_forced_shallow_calls_lower_enrichment_against_the_strict_cohort():
     assert surg.loc[("A", "800-1300"), "marker_frac"] == 0.8
     assert np.isnan(surg.loc[("A", "800-1300"), "low_signal_null"]), "no Low_signal cells deep"
     assert "Low_signal" not in surg.index.get_level_values("cell_type"), "no profile, no row"
+
+
+def test_cohort_comparison_uses_raw_marker_share_and_reports_baselines():
+    med.MIN_GROUP_CELLS, med.CHUNK_CELLS = 5, 7
+    markers = med.select_markers(_profiles(), pd.Index(GENES))
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        table = pd.concat([med.cohort_table(_surgical(tmp), "surgical", False, markers),
+                           med.cohort_table(_postmortem(tmp), "postmortem", True, markers)])
+    wide = med.compare_cohorts(table, "surgical", "postmortem")
+    print(wide.to_string())
+    shallow = wide.loc[("A", "100-200")]
+    # raw: (1600/2800) / 0.75; baselines: 0.5 / (1600/2800)
+    assert abs(shallow["raw_ratio"] - (1600 / 2800) / 0.75) < 1e-12
+    assert abs(shallow["baseline_ratio"] - 0.5 / (1600 / 2800)) < 1e-12
+    assert wide.loc[("A", "800-1300"), "raw_ratio"] == 1.0
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        med._print_summary(table, "surgical", "postmortem", split_suffix="A")
+    printed = out.getvalue()
+    print(printed)
+    assert "RAW marker share" in printed
+    assert "*A: 30 surgical cells" in printed, "suffix group summarised on its own"
+    assert "not *A" not in printed, "an empty group is skipped"
 
 
 def test_end_to_end_writes_tables_and_markers():

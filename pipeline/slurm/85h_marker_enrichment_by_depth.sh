@@ -18,6 +18,8 @@
 #   PAIR        A:B — cohort A whole vs cohort B's tumour regions (required)
 #   PROFILES    repo path of the reference profile CSV
 #               (default pipeline/reference/insitutree_profiles_k27.csv)
+#   SPLIT_SUFFIX  also summarise types ending in this suffix separately (default _denovo: the
+#               k27 de-novo leaves, fitted on postmortem cells, vs the GBmap types; "" = no split)
 #   OUT_SUBDIR  sub-dir under ${KOPAH_PREFIX} for the outputs (default marker_enrichment)
 # Outputs go to ${KOPAH_PREFIX}/${OUT_SUBDIR}/ and are left in $HOME/${OUT_SUBDIR}/.
 
@@ -59,6 +61,7 @@ source "${PIPELINE_DIR}/slurm/_load_env.sh"
 : "${APPTAINER_RSC:?must be set in pipeline/.env}"
 PROFILES="${REPO_DIR}/${PROFILES:-pipeline/reference/insitutree_profiles_k27.csv}"
 [[ -f "$PROFILES" ]] || { echo "ERROR: no profile CSV at ${PROFILES}" >&2; exit 1; }
+SPLIT_SUFFIX="${SPLIT_SUFFIX-_denovo}"
 OUT_SUBDIR="${OUT_SUBDIR:-marker_enrichment}"
 OUT_HOME="${HOME}/${OUT_SUBDIR}"
 
@@ -89,6 +92,7 @@ apptainer exec \
     "$APPTAINER_RSC" \
     python -u "${PIPELINE_DIR}/python/marker_enrichment_by_depth.py" \
         "${TYPED_ARGS[@]}" --pair "$PAIR" --profiles "$PROFILES" \
+        --split-suffix "$SPLIT_SUFFIX" \
         --output "$WORK/out/marker_enrichment_by_depth.csv"
 
 echo "Uploading to Kopah (${OUT_SUBDIR})..."
