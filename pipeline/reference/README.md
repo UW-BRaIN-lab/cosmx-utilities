@@ -132,6 +132,11 @@ type names per source (`HRCA_`, `Mona_`, `Allen_`).
   panel genes are in the atlas; 68 raw types → 64).
 - `retina_type_merges.csv` — the reviewed merge/drop spec: which duplicate source types
   collapse, and which taxonomy QC categories are dropped. See the section below.
+- `retina_refit_panel.csv` — the refit reference: the panel with BOTH specs applied,
+  **5,993 genes x 36 cell types**. This is what stages 73/74/80 read for the refit
+  (`REFERENCE_BASENAME=retina_refit_panel.csv`), and it must be uploaded to Kopah under
+  `${KOPAH_PREFIX}/reference/` before any of them runs. Rebuild it with the command in
+  "The refit spec" below whenever the spec changes.
 - `retina_type_merges_refit.csv` — the SECOND spec, for the refit: the whole 64-type list
   with every type kept, merged or dropped on the record, each row carrying who decided it
   and why. Applied to the 64-type panel it gives **53 types**. See the section below.

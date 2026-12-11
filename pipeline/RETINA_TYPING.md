@@ -964,11 +964,60 @@ Check the branch before every submit — a Klone worktree can be taken over by a
 session, and `git pull` alone would then build someone else's tree:
 
 ```bash
-cd ~/cosmx-utilities-retina && git fetch origin && git checkout retina-fov-exclusion-rebuild && git pull
+cd ~/cosmx-utilities-retina && git fetch origin && git checkout main && git pull --ff-only
+```
+
+**The rebuild starts at stage 1, not at 70.** 70 would apply the exclusions, but the QC
+statistics, the HVGs, the PCA and the Leiden clustering in the stage-3 object were all
+computed with the 184 excluded FOVs still in it, and the 46 newly annotated FOVs still carry
+their stale `Region`. Filtering at 70 does not undo either, for the same reason filtering
+after a fit does not undo a profile adapted on bad cells.
+
+⚠ **Stage 10 writes to `${KOPAH_PREFIX}/anndata/<slide>.h5ad` with no prefix knob**, so
+re-running it OVERWRITES run 1's per-slide objects. They rebuild from the flat files and run
+1's typed result in `stage4/` is untouched, but run 1 stops being reproducible byte-for-byte
+from Kopah alone. Keeping both would mean a second `KOPAH_PREFIX` and a second checkout.
+Stages 20-40 take `STAGE3_DIR`, so those go to `stage3_refit` and run 1's stage 3 survives.
+
+**The refit writes to its own prefix, `stage4_refit`.** Run 1 stays in `stage4/` as the
+working deliverable until the new fit is reviewed, so every stage below carries
+`STAGE4_DIR=stage4_refit`, and nothing overwrites run 1.
+
+**Upload the 36-type reference once, before anything reads it.** It is committed, but the
+stages read it from Kopah. The destination is written out in full so no `KOPAH_PREFIX` from
+the login shell can redirect it:
+
+```bash
+cd ~/cosmx-utilities-retina && s5cmd cp pipeline/reference/retina_refit_panel.csv s3://brainlabkg/cosmx-retina/reference/retina_refit_panel.csv
+```
+
+Then stage 1, which is what carries the new annotations into `obs`. **Set the array to the
+number of slides in the manifest** — the script's default is the 57-slide GBM cohort:
+
+```bash
+cd ~/cosmx-utilities-retina && sbatch --array=1-12 pipeline/slurm/10_flatfiles_to_anndata.sh
+```
+
+`FOV_ANNOTATIONS` and `MAX_AREA` are already set in this checkout's `.env`; stage 1 reads the
+committed sheet through them. Then QC and concatenation, dropping the ciliary/cornea region
+before any statistic is computed on it:
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit sbatch pipeline/slurm/20_concat_qc.sh
 ```
 
 ```bash
-cd ~/cosmx-utilities-retina && FOV_ANNOTATIONS_BASENAME=fov_annotations.csv sbatch pipeline/slurm/70_prep_insitutype.sh
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit sbatch pipeline/slurm/30_pearson_pca.sh
+```
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit sbatch pipeline/slurm/40_cluster.sh
+```
+
+Then the InSituType input, built from the new stage 3 and with the excluded FOVs dropped:
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit STAGE4_DIR=stage4_refit FOV_ANNOTATIONS_BASENAME=fov_annotations.csv sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/70_prep_insitutype.sh
 ```
 
 **Read the first two lines of 70's log before letting anything follow it.** They must say
@@ -980,16 +1029,39 @@ Then gene selection. Read `gene_selection_summary.txt` and resubmit with differe
 `BG_MULT` / `REF_QUANTILE` if the union leaves the 3,000–5,000 band. Starting from run 1's
 3.00 / 0.50 means any movement is the cohort's doing, not a threshold drift:
 
+⚠ **73 and 74 default `STAGE4_DIR` to `stage4_anchor`**, not `stage4`, and all three stages
+default `REFERENCE_BASENAME` to the GBM panel. Both are set explicitly below. A submit-time
+`VAR=... sbatch` wins over `.env` since the env-loader guard, so these overrides do apply.
+
 ```bash
-cd ~/cosmx-utilities-retina && INPUT_KEY=stage4/insitutype_input.h5 sbatch pipeline/slurm/73_select_genes.sh
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/73_select_genes.sh
 ```
 
 Then the K sweep on the pruned panel. Confirm the minimum is **interior**, not `CENSORED` at
 a range edge:
 
 ```bash
-cd ~/cosmx-utilities-retina && INPUT_KEY=stage4/insitutype_input.h5 KEEP_GENES=stage4/gene_selection/kept_genes.txt K_SWEEP_OUT=k_sweep_pruned sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/74_choose_k.sh
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 KEEP_GENES=stage4_refit/gene_selection/kept_genes.txt K_SWEEP_OUT=k_sweep_refit sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/74_choose_k.sh
 ```
+
+Then the fit. **Replace `<K>` with the number 74 chose** — do not reuse run 1's 19; the
+gene set and the type list have both changed, and InSituType's per-cluster penalty is
+`2 x n_genes`, so K moves when the panel does:
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes.txt N_CLUSTS=<K> sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
+Then the one diagnostic that says whether the simplification worked — how many of the 36
+types received pinned cells, against 22 of 64 in run 1:
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv sbatch pipeline/slurm/77_reference_calibration.sh
+```
+
+Read it for the three groups the collapse did not separate: midget vs parasol ganglion
+against the generic `HRCA_retinal ganglion cell`, midget vs cone bipolar, and CGE vs MGE. A
+927-vs-0 split inside any of them is the measurement to take back to the specialists.
 
 Then the fit itself, with the pruned panel and the swept K, followed by the triage section
 above — markers, component decomposition, and the SME naming round — before 84 and 85.
