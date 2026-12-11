@@ -48,12 +48,17 @@ if [[ -n "${SLURM_SUBMIT_DIR:-}" ]]; then
 else
     PIPELINE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 fi
-MANIFEST="${MANIFEST:-${PIPELINE_DIR}/manifest.csv}"
 
 # Loads .env WITHOUT letting the ambient shell override the study's identity; see
 # slurm/_load_env.sh.
 # shellcheck disable=SC1091
 source "${PIPELINE_DIR}/slurm/_load_env.sh"
+
+# AFTER the guard, never before it. _load_env.sh keeps any knob that is already set, taking
+# it for a caller override -- so a default assigned above it would mask .env's value and
+# could never be overridden by the file. Set here, `${MANIFEST:-...}` fills in only when
+# neither the caller nor .env supplied one.
+MANIFEST="${MANIFEST:-${PIPELINE_DIR}/manifest.csv}"
 
 # Manifest columns (kept in sync with SlideManifestRow in build_manifest.py):
 #   1 export_batch
