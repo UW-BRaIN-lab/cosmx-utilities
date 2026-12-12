@@ -1003,8 +1003,15 @@ committed sheet through them. Then QC and concatenation, dropping the ciliary/co
 before any statistic is computed on it:
 
 ```bash
-cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit sbatch pipeline/slurm/20_concat_qc.sh
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit DROP_EXCLUDED_FOVS=1 sbatch pipeline/slurm/20_concat_qc.sh
 ```
+
+**`DROP_EXCLUDED_FOVS=1` is not optional here.** `EXCLUDE_REGIONS` drops by region NAME and
+reaches only the 57 ciliary/cornea FOVs; 126 of the 184 exclusions are White matter, Gray
+matter or Adjacent soft tissue on `uwa7761eyes`, and those region names must stay for the
+other eleven donors. Without this knob that donor's excluded brain reaches the QC thresholds,
+the HVGs and the PCA -- the exact thing this rebuild exists to prevent. The stage warns when
+it keeps flagged cells; read the log for either `Excluded FOVs: dropping ...` or the WARN.
 
 ```bash
 cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit sbatch pipeline/slurm/30_pearson_pca.sh

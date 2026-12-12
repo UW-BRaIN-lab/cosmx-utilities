@@ -110,6 +110,7 @@ apptainer exec \
         --max-area "${MAX_AREA:-30000}" \
         --max-negprobe-prop "${MAX_NEGPROBE_PROP:-0.1}" \
         --exclude-regions "${EXCLUDE_REGIONS-}" \
+        ${DROP_EXCLUDED_FOVS:+--drop-excluded-fovs} \
         --split-batch-regions "${SPLIT_BATCH_REGIONS-Surgical}"
 
 echo "Uploading combined_qc artifacts to Kopah..."
