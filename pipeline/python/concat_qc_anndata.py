@@ -287,6 +287,13 @@ def main() -> None:
               f"{list(adata.obs.columns)}", file=sys.stderr)
         sys.exit(1)
 
+    # Snapshot the regions BEFORE any drop. --exclude-regions refuses a value it cannot
+    # find, so that a typo excludes nothing silently -- but the per-FOV drop below removes
+    # whole regions legitimately (every ciliary/cornea FOV is also exclude=1), and that
+    # would trip the same guard on a correct configuration. Validate against what arrived.
+    regions_present = (set(adata.obs["Region"].astype(str))
+                       if "Region" in adata.obs else set())
+
     # The SME's per-FOV exclusions, which a region name cannot express: a donor's own
     # White matter can be ruled out while every other donor's stays. Dropped HERE, with the
     # region exclusions, so they reach neither the QC thresholds nor the HVGs nor the PCA.
@@ -315,12 +322,16 @@ def main() -> None:
                   file=sys.stderr)
             sys.exit(1)
         region = adata.obs["Region"].astype(str)
-        absent = [r for r in drop_regions if r not in set(region)]
+        absent = [r for r in drop_regions if r not in regions_present]
         if absent:
             # A typo would silently exclude nothing, so fail rather than proceed.
             print(f"ERROR: --exclude-regions value(s) not present in obs['Region']: "
-                  f"{absent}. Present: {sorted(set(region))}", file=sys.stderr)
+                  f"{absent}. Present: {sorted(regions_present)}", file=sys.stderr)
             sys.exit(1)
+        already_gone = [r for r in drop_regions if r not in set(region)]
+        if already_gone:
+            print(f"Regions {already_gone} were already removed by the per-FOV exclusions; "
+                  f"nothing further to drop for them")
         keep_region = ~region.isin(drop_regions).to_numpy()
         print(f"Excluding regions {drop_regions}: dropping "
               f"{int((~keep_region).sum()):,} of {adata.n_obs:,} cells")
