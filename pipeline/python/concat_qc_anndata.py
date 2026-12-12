@@ -82,6 +82,11 @@ def parse_args() -> argparse.Namespace:
                    help="Output prefix; writes <output>.h5ad and <output>.pca_input.h5.")
     p.add_argument("--batch-col", default=DEFAULT_BATCH_COL,
                    help="obs column used as the PCA batch variable (patient/Case).")
+    p.add_argument("--drop-excluded-fovs", action="store_true",
+                   help="Drop cells whose obs['Region_excluded'] is 1 -- the FOVs the SME "
+                        "ruled out. Region names cannot express this: on the retina cohort "
+                        "126 of the 184 excluded FOVs are White matter, Gray matter or "
+                        "Adjacent soft tissue, which must stay for every other donor.")
     p.add_argument("--exclude-regions", default="",
                    help="Comma-separated obs['Region'] values to drop before QC stats, "
                         "HVG selection and the PCA — e.g. tissue with no counterpart in "
@@ -280,6 +285,24 @@ def main() -> None:
     if args.batch_col not in adata.obs:
         print(f"ERROR: batch column '{args.batch_col}' not in obs. Available: "
               f"{list(adata.obs.columns)}", file=sys.stderr)
+        sys.exit(1)
+
+    # The SME's per-FOV exclusions, which a region name cannot express: a donor's own
+    # White matter can be ruled out while every other donor's stays. Dropped HERE, with the
+    # region exclusions, so they reach neither the QC thresholds nor the HVGs nor the PCA.
+    if "Region_excluded" in adata.obs:
+        flagged = adata.obs["Region_excluded"].astype(int).to_numpy() == 1
+        if args.drop_excluded_fovs:
+            print(f"Excluded FOVs: dropping {int(flagged.sum()):,} of {adata.n_obs:,} cells "
+                  f"flagged Region_excluded")
+            adata = adata[~flagged].copy()
+        elif flagged.any():
+            # Silence here is how excluded tissue reaches a PCA. Say it rather than imply it.
+            print(f"WARN: {int(flagged.sum()):,} cells are flagged Region_excluded and are "
+                  f"being KEPT -- pass --drop-excluded-fovs to drop them", file=sys.stderr)
+    elif args.drop_excluded_fovs:
+        print("ERROR: --drop-excluded-fovs given but obs has no 'Region_excluded' column; "
+              "re-run stage 1 with FOV_ANNOTATIONS set", file=sys.stderr)
         sys.exit(1)
 
     # Drop out-of-scope tissue FIRST: these cells must not influence QC thresholds, the
