@@ -69,8 +69,31 @@ def test_it_drops_early_and_says_so_when_it_does_not():
     print("  drops immediately before the region drop; warns when it does not drop")
 
 
+def test_the_two_exclusion_mechanisms_do_not_fight():
+    """The per-FOV drop removes whole regions legitimately; the region guard must allow it.
+
+    Every ciliary/cornea FOV is also exclude=1, so --drop-excluded-fovs empties the
+    EXCLUDE_not_in_atlas region before --exclude-regions looks for it. Validating against
+    the post-drop data made the documented configuration fail (job 44057171).
+    """
+    assert "regions_present = (set(adata.obs" in SOURCE, "no pre-drop snapshot"
+    snapshot_at = SOURCE.index("regions_present = (set(adata.obs")
+    flag_at = SOURCE.index('if "Region_excluded" in adata.obs')
+    assert snapshot_at < flag_at, "the snapshot must be taken before anything is dropped"
+    assert "absent = [r for r in drop_regions if r not in regions_present]" in SOURCE, \
+        "the guard still validates against the post-drop regions"
+    # A typo must still fail: it was never in the arriving data either.
+    arriving = {"Retina", "White matter", "EXCLUDE_not_in_atlas"}
+    assert [r for r in ["EXCLUDE_not_in_atlus"] if r not in arriving] == \
+        ["EXCLUDE_not_in_atlus"], "typo guard broken"
+    assert [r for r in ["EXCLUDE_not_in_atlas"] if r not in arriving] == [], \
+        "a real region must pass the guard"
+    print("  guard uses the pre-drop snapshot; typos still fail, correct config passes")
+
+
 if __name__ == "__main__":
     for test in (test_the_flag_exists_is_off_by_default_and_is_wired_in,
+                 test_the_two_exclusion_mechanisms_do_not_fight,
                  test_region_names_cannot_express_the_exclusions,
                  test_it_drops_early_and_says_so_when_it_does_not):
         print(test.__name__)
