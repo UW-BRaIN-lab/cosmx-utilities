@@ -1021,16 +1021,32 @@ cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit sbatch pipeline/slurm/30_
 cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit sbatch pipeline/slurm/40_cluster.sh
 ```
 
-Then the InSituType input, built from the new stage 3 and with the excluded FOVs dropped:
+Then the InSituType input, built from the new stage 3. **Do NOT pass
+`FOV_ANNOTATIONS_BASENAME` here.** Stage 20 already dropped those cells, and 70's
+`excluded_mask()` fails the job when none of the excluded (slide, FOV) pairs matches a cell —
+deliberately, because an exclusion that silently matches nothing is indistinguishable from one
+that worked. Passing both is how this rebuild lost a stage-70 submission on 2026-12-12:
 
-```bash
-cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit STAGE4_DIR=stage4_refit FOV_ANNOTATIONS_BASENAME=fov_annotations.csv sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/70_prep_insitutype.sh
+```
+ERROR: none of the 184 excluded (slide, FOV) pairs matched any cell.
 ```
 
-**Read the first two lines of 70's log before letting anything follow it.** They must say
-`NOTE: ignoring inherited KOPAH_PREFIX ...` and `Using KOPAH_PREFIX=cosmx-retina`. That is
-the proof the job is pointed at this study and not at whichever one the login shell's
-`kopah` helper last exported.
+That error is the *confirmation* that stage 20's drop persisted, not a failure of it.
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit STAGE4_DIR=stage4_refit sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/70_prep_insitutype.sh
+```
+
+Exactly one stage drops the excluded FOVs, and which one depends on where the run starts.
+From stage 1 (this rebuild) it is stage 20, because the cells must not reach the QC
+thresholds, the HVGs or the PCA. Starting at 70 against an existing stage 3 — the pre-rebuild
+path — it is 70, which is the first chance that path has to apply the rulings at all.
+
+**Read the first line of 70's log before letting anything follow it.** It must say
+`Using KOPAH_PREFIX=cosmx-retina from .../pipeline/.env` — the proof the job is pointed at this
+study and not at whichever one the login shell's `kopah` helper last exported. A second line,
+`NOTE: ignoring inherited KOPAH_PREFIX ...`, appears **only** when the ambient shell actually
+set one; a clean login shell prints just the first. Its absence is not a problem to chase.
 
 Then gene selection. Read `gene_selection_summary.txt` and resubmit with different
 `BG_MULT` / `REF_QUANTILE` if the union leaves the 3,000–5,000 band. Starting from run 1's
