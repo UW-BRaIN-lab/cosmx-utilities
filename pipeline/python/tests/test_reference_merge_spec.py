@@ -28,7 +28,7 @@ _spec = importlib.util.spec_from_file_location("merge_reference_types", SCRIPT)
 mrt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mrt)
 
-EXPECTED_AFTER_REFIT = 36
+EXPECTED_AFTER_REFIT = 37
 RULED_OUT = ("Mona_T cell", "Mona_B cell", "Mona_natural killer cell",
              "Allen_Hippocampal CA1-3", "Allen_Medium spiny neuron",
              "Allen_Eccentric medium spiny neuron")
@@ -107,11 +107,14 @@ def test_applying_it_gives_the_type_list_we_claim():
         after = pd.read_csv(out, index_col=0)
         assert after.shape[1] == EXPECTED_AFTER_REFIT, after.shape
         assert "Excitatory neuron" in after.columns
-        for gone in (*RULED_OUT, "HRCA_microglial cell", "Mona_fibroblast",
+        for gone in (*RULED_OUT, "Mona_fibroblast",
                      "Allen_Upper-layer intratelencephalic"):
             assert gone not in after.columns, gone
         for kept in ("HRCA_astrocyte", "Allen_Astrocyte", "Mona_astrocyte",
-                     "HRCA_retinal pigment epithelial cell", "Allen_Microglia"):
+                     "HRCA_retinal pigment epithelial cell", "Allen_Microglia",
+                     # Restored 2026-12-13: dropping it cost 2,097 microglia calls that
+                     # Allen_Microglia did not absorb. See the spec row for the measurement.
+                     "HRCA_microglial cell"):
             assert kept in after.columns, kept
         before = pd.read_csv(REFERENCE, index_col=0)
         assert after.index.equals(before.index), "merging must not touch the gene index"
