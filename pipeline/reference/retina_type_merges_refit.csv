@@ -1,6 +1,6 @@
 action,source_type,merged_name,status,decided_by,note
 keep,Allen_Astrocyte,,decided,79 atlas duplicates,"REGIONAL: gray matter, concentration 0.97 (98% of its cells)"
-keep,Allen_CGE interneuron,,pending,us,"one Inhibitory neuron would follow from her excitatory ruling, but she was not asked -- Friday"
+merge,Allen_CGE interneuron,Allen_CGE-MGE interneuron,decided,us 2026-12-13 (stage 77),"merged on stage-77 pinning, refit 2026-12-13: CGE took 148 pinned cells, MGE took 0 and claimed 25 cells on an uncalibrated profile. Cosine 0.9918 on the pruned panel. LAMP5-LHX6 stays separate -- not asked for."
 keep,Allen_Committed oligodendrocyte precursor,,decided,78 collinearity,"nearest neighbour 0.9042, one of the most separable types in the reference"
 merge,Allen_Deep-layer corticothalamic and 6b,Excitatory neuron,decided,SME 2026-11-10,"excitatory neuron is sufficient, without the deep vs superficial labelling"
 merge,Allen_Deep-layer intratelencephalic,Excitatory neuron,decided,SME 2026-11-10,"excitatory neuron is sufficient, without the deep vs superficial labelling"
@@ -9,7 +9,7 @@ drop,Allen_Eccentric medium spiny neuron,,decided,SME 2026-11-10,no basal gangli
 keep,Allen_Fibroblast,,decided,79 atlas duplicates,the surviving copy; Mona's collapsed
 drop,Allen_Hippocampal CA1-3,,decided,SME 2026-11-10,blocks are cortex and subcortical white matter only
 keep,Allen_LAMP5-LHX6 and Chandelier,,pending,us,"one Inhibitory neuron would follow from her excitatory ruling, but she was not asked -- Friday"
-keep,Allen_MGE interneuron,,pending,us,"one Inhibitory neuron would follow from her excitatory ruling, but she was not asked -- Friday"
+merge,Allen_MGE interneuron,Allen_CGE-MGE interneuron,decided,us 2026-12-13 (stage 77),"merged on stage-77 pinning, refit 2026-12-13: CGE took 148 pinned cells, MGE took 0 and claimed 25 cells on an uncalibrated profile. Cosine 0.9918 on the pruned panel. LAMP5-LHX6 stays separate -- not asked for."
 drop,Allen_Medium spiny neuron,,decided,SME 2026-11-10,no basal ganglia in the blocks
 keep,Allen_Microglia,,decided,79 atlas duplicates,the brain copy of the MIXED microglia class
 merge,Allen_Upper-layer intratelencephalic,Excitatory neuron,decided,SME 2026-11-10,"excitatory neuron is sufficient, without the deep vs superficial labelling"
@@ -20,11 +20,11 @@ merge,HRCA_GABAergic amacrine cell,Amacrine cell,decided,Kathryn Pepple 2026-11-
 merge,HRCA_H1 horizontal cell,Horizontal cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
 merge,HRCA_H2 horizontal cell,Horizontal cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
 keep,HRCA_Mueller cell,,decided,79 + 77,retina-defining and uncontested
-merge,HRCA_OFF midget ganglion cell,Midget ganglion cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
-merge,HRCA_OFF parasol ganglion cell,Parasol ganglion cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
+merge,HRCA_OFF midget ganglion cell,Retinal ganglion cell,decided,"Kathryn Pepple 2026-11-25, extended by stage 77","merged on stage-77 pinning, refit 2026-12-13: Midget took 1731 pinned cells of the trio, HRCA_retinal ganglion and Parasol took 0 and claimed 64 and 44 cells on uncalibrated profiles. Pepple approved the ON/OFF collapse; this goes further on evidence she did not have."
+merge,HRCA_OFF parasol ganglion cell,Retinal ganglion cell,decided,"Kathryn Pepple 2026-11-25, extended by stage 77","merged on stage-77 pinning, refit 2026-12-13: Midget took 1731 pinned cells of the trio, HRCA_retinal ganglion and Parasol took 0 and claimed 64 and 44 cells on uncalibrated profiles. Pepple approved the ON/OFF collapse; this goes further on evidence she did not have."
 merge,HRCA_OFFx cell,Cone bipolar cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost; an OFF cone bipolar; nearest neighbour diffuse bipolar 1 (0.9938)"
-merge,HRCA_ON midget ganglion cell,Midget ganglion cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
-merge,HRCA_ON parasol ganglion cell,Parasol ganglion cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
+merge,HRCA_ON midget ganglion cell,Retinal ganglion cell,decided,"Kathryn Pepple 2026-11-25, extended by stage 77","merged on stage-77 pinning, refit 2026-12-13: Midget took 1731 pinned cells of the trio, HRCA_retinal ganglion and Parasol took 0 and claimed 64 and 44 cells on uncalibrated profiles. Pepple approved the ON/OFF collapse; this goes further on evidence she did not have."
+merge,HRCA_ON parasol ganglion cell,Retinal ganglion cell,decided,"Kathryn Pepple 2026-11-25, extended by stage 77","merged on stage-77 pinning, refit 2026-12-13: Midget took 1731 pinned cells of the trio, HRCA_retinal ganglion and Parasol took 0 and claimed 64 and 44 cells on uncalibrated profiles. Pepple approved the ON/OFF collapse; this goes further on evidence she did not have."
 merge,HRCA_ON-blue cone bipolar cell,Cone bipolar cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
 merge,HRCA_S cone cell,Cone photoreceptor,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
 merge,HRCA_amacrine cell,Amacrine cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
@@ -42,7 +42,7 @@ merge,HRCA_invaginating midget bipolar cell,Midget bipolar cell,decided,Kathryn 
 keep,HRCA_microglial cell,,decided,refit run 2026-12-13,"RESTORED. Dropping it cost microglia outright: 2097 cells in run 1, and Allen_Microglia did NOT absorb them (263 -> 137). Total microglia 2532 -> 251. A dropped duplicate's cells go to de novo, not to the surviving copy."
 merge,HRCA_retinal bipolar neuron,Cone bipolar cell,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost; HRCA's generic bipolar; its nearest neighbour is diffuse bipolar 4 (0.9931), a cone bipolar, so it goes there"
 merge,HRCA_retinal cone cell,Cone photoreceptor,decided,Kathryn Pepple 2026-11-25,"collapse approved: the distinction was never being made, and no per-cell expression is lost"
-keep,HRCA_retinal ganglion cell,,decided,Kathryn Pepple 2026-11-25,HRCA's catch-all for ganglion cells that are neither midget nor parasol; folding it into either collapsed type would assert a subtype it does not claim
+merge,HRCA_retinal ganglion cell,Retinal ganglion cell,decided,"Kathryn Pepple 2026-11-25, OVERRIDDEN by us 2026-12-13 (stage 77)","merged on stage-77 pinning, refit 2026-12-13: Midget took 1731 pinned cells of the trio, HRCA_retinal ganglion and Parasol took 0 and claimed 64 and 44 cells on uncalibrated profiles. Pepple approved the ON/OFF collapse; this goes further on evidence she did not have."
 keep,HRCA_retinal pigment epithelial cell,,decided,79 atlas duplicates,"2,265 cells, 91.4% in retina, concentration 0.89 -- strongest regional signal in the table"
 keep,HRCA_retinal rod cell,,decided,Kathryn Pepple 2026-11-25,rods are not in any collapse group; nearest neighbour 0.9841
 keep,HRCA_rod bipolar cell,,decided,Kathryn Pepple 2026-11-25,"its own group in her table, kept apart from the cone bipolars"
