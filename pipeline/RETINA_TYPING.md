@@ -929,6 +929,64 @@ be. Reads obs only, backed.
 cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit STAGE4_DIR=stage4_refit sbatch pipeline/slurm/79c_anchor_regions.sh
 ```
 
+## Justifying a merge: count the genes, do not score the profiles
+
+A merge decision must not rest on a cosine. A pair near 1.0 has two causes that the number
+cannot tell apart: the types differ in genes the panel does not carry (merging is honest), or
+they differ in genes it does carry which are swamped by the thousands they share (merging
+destroys a real distinction). `panel_separability.py` asks it in gene space instead, over
+three gates — discriminating in the full source transcriptome, carried by the 6k panel,
+above background in OUR tissue.
+
+The asymmetry is what makes it decisive, and it only runs one way. **No** discriminating gene
+reaching the panel means the assay never measured the difference, so no fit can recover it and
+merging is justified on construction. Discriminating genes being present proves only that
+"the panel cannot see it" is unavailable as an argument — whether the FIT separates them is a
+counts question, and a weaker claim.
+
+```bash
+uv run --no-project --python 3.12 --with pandas --with numpy python pipeline/python/panel_separability.py --source ~/keene-lab/retina-brain/HRCA-Monavarfeshani-Allen-combined-profile.csv --panel-genes pipeline/reference/cosmx_6k_panel_genes.txt --merges pipeline/reference/retina_type_merges_refit.csv --output-dir panel_separability/ --all-pairs
+```
+
+**Run on the pairs #140 proposes to merge, measured 2026-12-15:**
+
+| pair | discriminating (21,040 genes) | on the 6k panel | panel cosine |
+|---|---|---|---|
+| Midget vs Parasol ganglion | 602 | **243** | 0.9509 |
+| Parasol vs HRCA_retinal ganglion | 547 | **211** | 0.9586 |
+| Midget vs HRCA_retinal ganglion | 261 | **118** | 0.9851 |
+| Allen_CGE vs Allen_MGE | 1,168 | **475** | 0.8832 |
+
+Not one pair is unresolvable. The CGE/MGE separators include the canonical markers for each
+side — `VIP`, `PROX1`, `CXCL14` for CGE, `SOX6` for MGE — and the ganglion pair carries 243,
+led by `CDH8`, `ARPP21`, `GRID2`, `KCNB2`. **The panel measures these distinctions.** The
+starvation is a fitting failure, not a measurement limit, so merging would hide it rather
+than fix it. Re-run with `--tissue-stats` on 73's `gene_selection.csv` before deciding: if
+those genes sit at background in our cells the verdict can still flip, and that is the one
+remaining way the merge case survives.
+
+## PR merge sequence
+
+Decided 2026-12-15. Do NOT merge #140 before the union re-fit is read — it changes the
+reference underneath the comparison and we lose the ability to attribute the result.
+
+1. **Read the union re-fit** (`stage4_refit_union`). Pass/fail is pre-registered: named calls
+   must exceed **108,837** (88,823 earned + 20,014 pinned) to beat the unanchored fit on merit.
+2. **Re-run `panel_separability.py --tissue-stats`** with the refit's `gene_selection.csv`.
+   This is what decides #140's fate, and it is minutes of work.
+3. **Then #140**, revised or withdrawn on that evidence — as drafted it argues the merges from
+   cosine 0.9958–0.9963, which the gene counts above contradict. Its microglia restoration
+   stands on separate evidence (0 pinned cells for the copy we kept) and is unaffected.
+   It also overrides Pepple's 2026-11-25 ruling on `HRCA_retinal ganglion cell`; if the
+   ganglion merge goes, re-examine that override rather than let it ride.
+4. **#139** (docs) is independent and can go any time.
+5. **#141** (this branch) after the union re-fit is written up, so the result ships with the
+   tools that produced it.
+
+Merging #140 changes the type count, so the gene selection, the K sweep and the anchor list
+all have to be rebuilt after it: 73 → 74 → 79b → 79d → 80. That is the reason to settle the
+reference before spending another anchor cycle, not after.
+
 **79d — the anchored re-fit FAILED, and why.** Job 44200798 ran 79b's list over all 36
 types. The calibration worked (`Estimate platform effect given 17640 anchor across 36 cell
 types`, no "too few anchors"), and the fit was worse:
