@@ -790,7 +790,7 @@ the rest went into the fit uncalibrated. That is not a K problem and no gene set
 It has to be settled before 73, not after: 73's criterion 2 scores each gene against the
 **reference profiles**, so changing the type list changes the gene set, which changes K.
 
-Three stages measure it. All three are minutes on `ckpt`; none of them needs a refit.
+Four stages measure it. All four are minutes on `ckpt`; none of them needs a refit.
 
 **77 — which types were actually calibrated.** Reads the full `.rds` 80 saves (`clust`,
 `profiles`, `anchors`) and reports, per reference type, the cells pinned to it and the total
@@ -801,6 +801,26 @@ the biology, which is why it appears nowhere in the output.
 ```bash
 cd ~/cosmx-utilities-retina && sbatch pipeline/slurm/77_reference_calibration.sh
 ```
+
+**77b — for an uncalibrated type, is it SUPPLY or COMPETITION?** 77 says a type got no
+pinned cells and 78 says it has a near-identical neighbour, but neither says whether the
+cells that could have anchored it are missing or merely taken, and the two have opposite
+fixes. 77b counts both, per type and per (cosine, depth) floor: `n_candidates`, the cells
+above both floors for that profile on its own, and `n_exclusive`, the subset where that type
+is also the argmax — the pool that survives `updateReferenceProfiles()`'s per-cell
+winner-take-all. A large pool with no exclusive cells is competition, and the lever is
+InSituType's `anchors` argument, which we pass as `NULL` and let it derive; an empty pool is
+absent supply, which no anchor scheme fixes and only a merge or a drop resolves. The same run
+prints median counts per assigned cluster, so a de novo cluster that is simply depth-limited
+is not mistaken for a reference failure.
+
+```bash
+cd ~/cosmx-utilities-retina && sbatch pipeline/slurm/77b_anchor_supply.sh
+```
+
+Give it the same `STAGE4_DIR` and `REFERENCE_BASENAME` you gave 77, plus `INPUT_KEY` for the
+counts HDF5 and `KEEP_GENES_KEY` for 73's gene list — the cosine is not invariant to the gene
+set, so measuring on a wider panel than the fit used reports a supply the fit never saw.
 
 **78 — how far apart the types are, on the genes the fit sees.** Two profiles that are nearly
 identical split a cell's evidence and both lose. Measured on the full panel 2026-11-09:
@@ -1069,6 +1089,13 @@ cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina
 Read it for the three groups the collapse did not separate: midget vs parasol ganglion
 against the generic `HRCA_retinal ganglion cell`, midget vs cone bipolar, and CGE vs MGE. A
 927-vs-0 split inside any of them is the measurement to take back to the specialists.
+
+Then 77b on the same fit, which is what decides whether the remaining uncalibrated types can
+be rescued at all (keep `STAGE4_DIR` identical to the 77 submit above):
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 KEEP_GENES_KEY=stage4_refit/gene_selection/kept_genes.txt sbatch pipeline/slurm/77b_anchor_supply.sh
+```
 
 Then the fit itself, with the pruned panel and the swept K, followed by the triage section
 above — markers, component decomposition, and the SME naming round — before 84 and 85.
