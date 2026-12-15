@@ -873,6 +873,25 @@ A profile that is never any cell's argmax gets nothing, at any floor, and that i
 answer: merging or dropping it is the remaining move. On the refit all 16 starved types have
 argmax pools of 278–6,938 at cosine 0.10, so this reaches all of them.
 
+**InSituType's own rule, read from the 75n dump rather than inferred.** `get_anchor_stats()`
+computes RAW cosine between counts and profiles — the same formula as `reference_cosine.R`,
+so 77b's and 79b's numbers are on InSituType's scale by construction. Background is estimated
+but enters only the `Mstep` likelihood, never the cosine. `choose_anchors_from_stats()` then
+ranks by `llr * cos * (llr > min_anchor_llr) * (cos > min_anchor_cosine)`, where `llr` is the
+per-count log-likelihood minus the runner-up's. Theirs is a LIKELIHOOD ordering gated by
+cosine; ours is a cosine ordering. That is the whole of the ganglion inversion. Note also
+`min_anchor_llr = 0.03` — `insitutype()` passes its own default down over
+`updateReferenceProfiles()`'s 0.01 — and that any type ending with ≤ 20 anchors is announced
+in the stage-80 `.err` as *"removed from consideration"*.
+
+**Run 2026-12-14** (job 44193461): 71.1% of cells eligible at cosine ≥ 0.10 / depth ≥ 100;
+**36 of 36 types anchored, 0 refused**; 17,640 cells pinned (2.22% of the cohort). Every one
+of the 16 previously-starved types reached the 500 cap except `Mona_VSMC` (pool 140). Read
+`med_cos` with `coherence` beside it: 36 types anchor below cosine 0.30, from `Mona_Schwann`
+(0.141) and `Mona_VSMC` (0.147) upward, which is InSituType's own bar for a match. High
+coherence with low `med_cos` is a platform shift and is exactly what calibration repairs; low
+coherence is a type the tissue does not hold, and no anchoring fixes that.
+
 ```bash
 cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 KEEP_GENES_KEY=stage4_refit/gene_selection/kept_genes.txt sbatch pipeline/slurm/79b_rank_anchors.sh
 ```

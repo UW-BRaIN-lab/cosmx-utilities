@@ -76,13 +76,15 @@ write_input_h5(h5, counts_gxc, neg)
 ref_csv <- file.path(tmp, "reference.csv"); fwrite(ref, ref_csv)
 
 run <- function(outfile, ...) {
+  rep_file <- file.path(tmp, sub("[.]csv$", "_report.csv", outfile))
   args <- c(SCRIPT, "--input", h5, "--reference", ref_csv,
-            "--output-csv", file.path(tmp, outfile), ...)
+            "--output-csv", file.path(tmp, outfile), "--report-csv", rep_file, ...)
   res <- system2("Rscript", args, stdout = TRUE, stderr = TRUE)
   if (!file.exists(file.path(tmp, outfile))) {
     cat(paste(res, collapse = "\n"), "\n"); stop("no anchors written")
   }
-  list(out = paste(res, collapse = "\n"), anchors = fread(file.path(tmp, outfile)))
+  list(out = paste(res, collapse = "\n"), anchors = fread(file.path(tmp, outfile)),
+       report = fread(rep_file))
 }
 
 # --- strict floors: C below depth, F below min-anchors ------------------------
@@ -132,6 +134,19 @@ stopifnot("B is still dominated at any floor" = !"B" %in% a2$anchor_type)
 stopifnot("D still has nothing" = !"D" %in% a2$anchor_type)
 stopifnot("pools stay disjoint" = !any(duplicated(a2$cell_id)))
 cat("relaxed floors: C and F anchored, B and D still empty\n")
+
+# --- coherence: how well a type's anchors match EACH OTHER --------------------
+# Distinct from med_cos, which is how well they match the reference. Both of A's and C's
+# anchors are drawn from one programme, so both are coherent -- but C's cells carry ~60
+# counts against A's ~400, and a shallow cell's direction is noisier, so C must come out
+# measurably lower. A coherence column that ignored the counts would not show that.
+rep2 <- r2$report
+stopifnot("coherence is reported" = "coherence" %in% names(rep2))
+coh <- function(t) rep2[type == t]$coherence
+stopifnot("A's anchors are mutually coherent" = coh("A") > 0.9)
+stopifnot("shallow anchors are measurably less coherent" = coh("C") < coh("A"))
+stopifnot("unanchored types have no coherence" = is.na(coh("B")) && is.na(coh("D")))
+cat(sprintf("coherence: A %.4f (depth ~400) vs C %.4f (depth ~60)\n", coh("A"), coh("C")))
 
 # --- the overwrite cost must be stated ----------------------------------------
 stopifnot("the report states the overwrite" = grepl("OVERWRITES", r2$out))

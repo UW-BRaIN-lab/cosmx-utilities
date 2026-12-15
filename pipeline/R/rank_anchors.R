@@ -2,10 +2,16 @@
 # Build an explicit anchor list for insitutype(), one chosen by RANK rather than by threshold.
 #
 # `insitutype()` takes an `anchors` argument and we have always passed NULL, which makes
-# updateReferenceProfiles() derive its own through find_anchor_cells(): an absolute cosine bar
-# (`min_anchor_cosine`, default 0.3) and a scaled likelihood ratio against the runner-up
-# (`min_anchor_llr`, 0.03 as insitutype() passes it). On the retina refit that left 16 of 36
-# types with no pinned cell, and 77b showed no threshold fixes it:
+# updateReferenceProfiles() derive its own through find_anchor_cells(). Its actual rule, read
+# from the 75n dump rather than inferred: get_anchor_stats() computes RAW cosine between
+# counts and profiles -- identical to reference_cosine.R, background is estimated but enters
+# only the Mstep likelihood -- then choose_anchors_from_stats() ranks by
+# `llr * cos * (llr > min_anchor_llr) * (cos > min_anchor_cosine)`, where llr is the
+# per-count log-likelihood minus the runner-up's. So their ordering is a LIKELIHOOD ordering
+# gated by cosine, and the cosine ranking here is a different one -- which is why Parasol
+# ganglion holds 3,036 cosine-argmax cells and was pinned none, while Midget holds 42 and was
+# pinned 1,731. On the retina refit that rule left 16 of 36 types with no pinned cell, and
+# 77b showed no threshold fixes it:
 #
 #   cosine >= 0.30   5.6% of cells reach it for their own best type -- nine types get nothing
 #   cosine >= 0.10   77.9% reach it, and HRCA_astrocyte is the argmax for 22 of 36 types
@@ -126,12 +132,27 @@ if (length(thin)) {
   report[type %in% thin, n_anchors := 0L]
 }
 report[, capped := pool_size > n_cells]
+
+# Self-consistency, the one quality guard we lose by bypassing find_anchor_cells.
+# choose_anchors_from_stats() rebuilds each type's profile from the cells it just selected
+# and drops any whose cosine to THAT falls under min_cosine. Our cells are ranked against the
+# REFERENCE profile, which says they are the best available but not that they resemble each
+# other -- and for a type whose best cells sit at cosine 0.15, those are different claims.
+# Reported rather than enforced: a low value means the anchor set is a scattering, and the
+# type should be dropped, which is a judgement about the reference and not this script's.
+coherence <- chosen[, {
+  sub <- x[match(cell_id, rownames(x)), , drop = FALSE]
+  own <- matrix(Matrix::colMeans(sub), ncol = 1L)
+  .(coherence = stats::median(cosine_cells_to_profiles(sub, own)[, 1L], na.rm = TRUE))
+}, by = type]
+report <- merge(report, coherence, by = "type", all.x = TRUE)
 setorder(report, n_anchors, -pool_size)
 
 cat("\n================ anchors per reference type ================\n")
 print(report[, .(type, pool_size, n_anchors, capped,
                  med_cos = round(median_cosine, 4),
                  min_cos = round(min_cosine_used, 4),
+                 coherence = round(coherence, 4),
                  med_depth = round(median_depth))], nrows = 100)
 
 n_none <- report[n_anchors == 0L, .N]
@@ -151,6 +172,20 @@ cat(sprintf("\n%d cells (%.2f%% of the cohort) are in this list. insitutype() OV
             nrow(chosen), 100 * nrow(chosen) / nrow(x)))
 cat("label of every one of them with its anchor type, ignoring the likelihoods, so this is a\n")
 cat("count of guaranteed calls -- check it against the per-type counts the fit returns.\n")
+
+# med_cos says how well a type's anchors match the REFERENCE; coherence says how well they
+# match EACH OTHER. The second is the one that decides whether a weak med_cos is a platform
+# shift (coherent cells, profile in the wrong units) or a scattering (nothing real there).
+weak <- report[n_anchors > 0 & median_cosine < 0.3]
+if (nrow(weak)) {
+  cat(sprintf("\n%d type%s anchored BELOW cosine 0.30, InSituType's own bar for a match. Read\n",
+              nrow(weak), if (nrow(weak) == 1) " is" else "s are"))
+  cat("coherence beside med_cos: high coherence with low med_cos is a platform shift and is\n")
+  cat("what calibration exists to fix; low coherence is a type the tissue does not hold:\n")
+  print(weak[order(coherence),
+             .(type, n_anchors, med_cos = round(median_cosine, 4),
+               coherence = round(coherence, 4))], nrows = 100)
+}
 
 fwrite(chosen[, .(cell_id, anchor_type = type, cosine, depth)], opt[["output-csv"]])
 cat(sprintf("\nWrote %s\n", opt[["output-csv"]]))
