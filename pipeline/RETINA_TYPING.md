@@ -1044,6 +1044,21 @@ the union.
 79d stays in the toolchain — union is still a legitimate option and its result is above — but
 the case for it rested on the error and should not be cited.
 
+**80b — where did the oligodendrocytes go?** Compares two fits cell by cell. Each fit's
+labels are exported with their pinned status (R), then traced in both directions and joined to
+Region (Python). Every count is split pinned vs earned in BOTH fits. De novo letters are never
+matched across fits, because they are relabelled between runs.
+
+```bash
+cd ~/cosmx-utilities-retina && git pull && STAGE3_DIR=stage3_refit FIT_A=stage4_refit/insitutype_result.rds LABEL_A=unanchored FIT_B=stage4_refit_anchored/insitutype_result.rds LABEL_B=79b sbatch pipeline/slurm/80b_compare_fits.sh
+```
+
+What to read: the OUTFLOW block for cells EARNED as Oligodendrocyte in the unanchored fit, then
+the Region table's "left for ..." rows. If they left for OPC and sit in white matter, OPC's
+calibration is pulling mature oligodendrocytes, and 79b cannot be adopted as is. If they left
+for de novo clusters in gray matter, the move may be a correction, consistent with 79c finding
+Oligodendrocyte's anchors in gray matter rather than white matter.
+
 Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
 and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
 gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
