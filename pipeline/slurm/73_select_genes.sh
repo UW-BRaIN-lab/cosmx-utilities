@@ -4,6 +4,14 @@
 # that are above background OR moderate-to-high in >=1 profile, and writes kept_genes.txt.
 # Sweep BG_MULT / REF_QUANTILE until the union lands in the 3000-5000 band (see summary).
 #
+# MIN_DETECTION (default 0 = off, the original union) additionally requires a criterion-2
+# gene to be seen in THIS tissue, as a multiple of the same background rate BG_MULT uses.
+# Band membership is not the only thing that matters: the retina refit kept 3436 genes, in
+# band, and 2151 of them were reference-informative but background-dominated here, which
+# deflated every cosine enough that 16 of 36 types won too few pinned cells and were dropped
+# from the platform-effect estimation. Set MIN_DETECTION BELOW BG_MULT; at or above it the
+# union collapses to criterion 1 and the script warns.
+#
 # Submit (reads the same anchor_input.h5 as 72):  sbatch pipeline/slurm/73_select_genes.sh
 # Then feed kept_genes.txt to 74_choose_k.sh (K-sweep) and the anchor re-fit.
 #
@@ -73,6 +81,7 @@ apptainer exec \
         --out-dir "$WORK/gene_selection" \
         --bg-mult "${BG_MULT:-3}" \
         --ref-quantile "${REF_QUANTILE:-0.5}" \
+        --min-detection "${MIN_DETECTION:-0}" \
         --target-min "${TARGET_MIN:-3000}" \
         --target-max "${TARGET_MAX:-5000}" \
         --max-cells "${GENE_SELECT_MAX_CELLS:-500000}"
