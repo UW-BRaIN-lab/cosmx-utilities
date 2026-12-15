@@ -957,13 +957,31 @@ uv run --no-project --python 3.12 --with pandas --with numpy python pipeline/pyt
 | Midget vs HRCA_retinal ganglion | 261 | **118** | 0.9851 |
 | Allen_CGE vs Allen_MGE | 1,168 | **475** | 0.8832 |
 
-Not one pair is unresolvable. The CGE/MGE separators include the canonical markers for each
-side — `VIP`, `PROX1`, `CXCL14` for CGE, `SOX6` for MGE — and the ganglion pair carries 243,
-led by `CDH8`, `ARPP21`, `GRID2`, `KCNB2`. **The panel measures these distinctions.** The
-starvation is a fitting failure, not a measurement limit, so merging would hide it rather
-than fix it. Re-run with `--tissue-stats` on 73's `gene_selection.csv` before deciding: if
-those genes sit at background in our cells the verdict can still flip, and that is the one
-remaining way the merge case survives.
+**Full sweep with the tissue gate, 2026-12-15 — 1,128 pairs, ZERO unresolvable.** Adding
+`--tissue-stats` (only 1,285 of 6,175 panel genes clear 3x background in our cells) the four
+pairs keep 17, 37, 42 and 94 usable genes:
+
+| pair | on panel | **also above background here** |
+|---|---|---|
+| Midget vs HRCA_retinal ganglion | 118 | **17** |
+| Parasol vs HRCA_retinal ganglion | 211 | **37** |
+| Midget vs Parasol ganglion | 243 | **42** |
+| Allen_CGE vs Allen_MGE | 475 | **94** |
+
+The usable genes are interpretable, not residue: `CCK` 1453 vs 31 CPM and `PVALB` 1.3 vs 42
+for CGE/MGE; `ARPP21` 0.8 vs 129 and `ZEB2` 148 vs 6.5 for Midget vs Parasol. **The panel
+measures these distinctions**, so the starvation is a fitting failure, not a measurement
+limit, and merging would hide it rather than fix it.
+
+Read the margin honestly, though. Across all 1,128 pairs the median is 555 usable genes and
+the 25th percentile 456; the ganglion pairs are the three weakest in the entire reference,
+and 17 is the minimum. `--min-genes 10` is a chosen floor, not a principled one, so 17
+clears it without comfort. The conservative direction helps: `above_bg` is crit1's 3x bar, so
+genes below it that still carry signal are not counted, and the true usable count is higher
+than reported. Nothing is unresolvable even under that strict gate.
+
+What this does NOT settle is whether the fit can USE 17 genes at CosMx depth against the
+thousands the pair shares. That is a counts argument and needs its own measurement.
 
 ## PR merge sequence
 
