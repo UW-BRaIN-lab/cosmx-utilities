@@ -37,7 +37,7 @@
 # Usage:
 #   anchor_supply.R --input insitutype_input.h5 --reference retina_refit_panel.csv \
 #       [--keep-genes kept_genes.txt] [--result-rds insitutype_result.rds] \
-#       [--cosine-floors 0.3,0.4,0.5] [--depth-floors 0,100,200] [--max-cells 200000] \
+#       [--cosine-floors 0.1,0.2,0.3,0.5] [--depth-floors 0,100,200] [--max-cells 200000] \
 #       [--output-csv anchor_supply.csv] [--depth-csv cluster_depth.csv]
 
 suppressPackageStartupMessages({
@@ -84,7 +84,7 @@ cosine_cells_to_profiles <- function(x, ref) {
 opt <- parse_args(commandArgs(trailingOnly = TRUE))
 stopifnot("--input is required" = !is.null(opt$input))
 stopifnot("--reference is required" = !is.null(opt$reference))
-cosine_floors <- parse_numbers(opt[["cosine-floors"]] %||% "0.3,0.4,0.5")
+cosine_floors <- parse_numbers(opt[["cosine-floors"]] %||% "0.1,0.2,0.3,0.5")
 depth_floors  <- parse_numbers(opt[["depth-floors"]] %||% "0,100,200")
 max_cells <- if (is.null(opt[["max-cells"]])) NULL else as.integer(opt[["max-cells"]])
 seed <- as.integer(opt$seed %||% 0)

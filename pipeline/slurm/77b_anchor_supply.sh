@@ -34,8 +34,11 @@
 #                       Set it EMPTY to measure on the full shared panel instead.
 #   RESULT_RDS_BASENAME fit to read for pinned counts + the depth table (default
 #                       insitutype_result.rds). Set EMPTY to run without a fit.
-#   COSINE_FLOORS       comma-separated (default 0.3,0.4,0.5 -- 0.3 is InSituType's own
-#                       min_anchor_cosine default, so that row is the as-run condition)
+#   COSINE_FLOORS       comma-separated (default 0.1,0.2,0.3,0.5). 0.3 is InSituType's own
+#                       min_anchor_cosine default, so that block is the as-run condition;
+#                       0.1 is what AtoMx uses. Measured on the retina refit, 0.3 is the
+#                       BINDING bar -- only 5.6% of cells reach it for any type -- so the
+#                       floors must bracket it from below or the table says nothing.
 #   DEPTH_FLOORS        comma-separated total counts (default 0,100,200)
 #   SUPPLY_MAX_CELLS    subsample for speed; empty = every cell (default empty)
 #   OUT_SUBDIR          sub-dir under STAGE4_DIR (default reference_triage)
@@ -120,7 +123,7 @@ apptainer exec --bind "${PIPELINE_DIR}:${PIPELINE_DIR}" --bind "${WORK}:${WORK}"
     Rscript "${PIPELINE_DIR}/R/anchor_supply.R" \
         --input "$WORK/input.h5" \
         --reference "$WORK/reference.csv" \
-        --cosine-floors "${COSINE_FLOORS:-0.3,0.4,0.5}" \
+        --cosine-floors "${COSINE_FLOORS:-0.1,0.2,0.3,0.5}" \
         --depth-floors "${DEPTH_FLOORS:-0,100,200}" \
         --output-csv "$WORK/anchor_supply.csv" \
         --depth-csv "$WORK/cluster_depth.csv" \

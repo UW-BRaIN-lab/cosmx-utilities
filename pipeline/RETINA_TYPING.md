@@ -822,6 +822,41 @@ Give it the same `STAGE4_DIR` and `REFERENCE_BASENAME` you gave 77, plus `INPUT_
 counts HDF5 and `KEEP_GENES_KEY` for 73's gene list — the cosine is not invariant to the gene
 set, so measuring on a wider panel than the fit used reports a supply the fit never saw.
 
+**What 77b measured on the refit, 2026-12-14** (job 44190971, `stage4_refit`, 794,769 cells,
+3,420 shared genes, tables under `stage4_refit/reference_triage/`).
+
+**Only 5.6% of the cohort reaches cosine 0.30 with ANY reference profile.** Summing
+`n_exclusive` across the 36 types counts each cell exactly once, for its own argmax type, and
+gives **44,873 of 794,769** — of which `Oligodendrocyte` alone holds 22,628. So 94.4% of cells
+sit below InSituType's default `min_anchor_cosine` for every type in the reference. The
+calibration step never saw them.
+
+**The cosine bar, not the likelihood ratio, is what starves a type.** The earlier reading —
+that a collinear neighbour wins the per-cell contest and the loser goes uncalibrated — holds
+for exactly ONE of the 16 uncalibrated types (`Mona_myelinating Schwann cell`, 583 candidates,
+3 exclusive, lost to `Mona_astrocyte`). Nine have essentially no pool at all: `Cone
+photoreceptor`, `HRCA_rod bipolar cell` and `OPC` have **zero** cells at cosine 0.30, and
+`Allen_Microglia` has two — yet those four were given 5,023, 1,416, 1,316 and 137 cells, on
+profiles no cell in the cohort resembles at the bar InSituType itself uses.
+
+**The supply count predicts the pinned count.** For nine calibrated types the two agree within
+a few per cent — rod 498 pinned / 500 candidates, `Allen_VSMC` 315/316, `Allen_Committed OPC`
+23/23, `Allen_Fibroblast` 130/133, `HRCA_RPE` 181/184, `Horizontal cell` 23/24,
+`Allen_endothelial` 531/547, `Allen_pericyte` 482/525, `Allen_Astrocyte` 1,495/1,554 — and the
+three types reading 2,000/1,998 are the `n_anchor_cells = 2000` cap, not a coincidence. That
+agreement is the evidence the measurement matches what InSituType computes.
+
+**But the argmax is not InSituType's rule.** `Parasol ganglion cell` holds 3,036 argmax cells
+and was pinned 0; `Midget ganglion cell` holds 42 and was pinned 1,731 — inverted. Six types
+land in neither bucket for this reason, so `n_exclusive` is a proxy, not the criterion.
+Settling it needs `find_anchor_cells`, which 75n now dumps.
+
+**Depth splits the de novo sink in two.** Against a cohort median of 255 counts: `s` (237,671
+cells) sits at 143 with 35.6% below 100, and `aa` (68,497) at 145 with 33.1% — 38.5% of the
+cohort, compartment-level at best. `z` (75,631, median 265) and `w` (122,730, median 354) are
+at or above the cohort median, so depth does NOT explain them. The deep de novo clusters —
+`e` 1,760, `r` 1,703, `p` 1,463, `n` 1,423, `f` 1,418 — are genuine off-reference populations.
+
 **78 — how far apart the types are, on the genes the fit sees.** Two profiles that are nearly
 identical split a cell's evidence and both lose. Measured on the full panel 2026-11-09:
 **29 of 2,016 pairs sit at cosine ≥ 0.99, 131 at ≥ 0.98, 488 at ≥ 0.96**, and the ≥ 0.99 graph
