@@ -887,8 +887,10 @@ in the stage-80 `.err` as *"removed from consideration"*.
 **Run 2026-12-14** (job 44193461): 71.1% of cells eligible at cosine ≥ 0.10 / depth ≥ 100;
 **36 of 36 types anchored, 0 refused**; 17,640 cells pinned (2.22% of the cohort). Every one
 of the 16 previously-starved types reached the 500 cap except `Mona_VSMC` (pool 140). Read
-`med_cos` with `coherence` beside it: 36 types anchor below cosine 0.30, from `Mona_Schwann`
-(0.141) and `Mona_VSMC` (0.147) upward, which is InSituType's own bar for a match. High
+`med_cos` with `coherence` beside it: **24 of the 36 anchor below cosine 0.30**, InSituType's
+own bar for a match, from `Mona_Schwann` (0.141) and `Mona_VSMC` (0.147) upward; the 12 above
+it are the astrocytes, oligodendrocyte, rod, macrophage, both ganglion types, excitatory
+neuron, melanocyte and the Allen vascular set. High
 coherence with low `med_cos` is a platform shift and is exactly what calibration repairs; low
 coherence is a type the tissue does not hold, and no anchoring fixes that.
 
