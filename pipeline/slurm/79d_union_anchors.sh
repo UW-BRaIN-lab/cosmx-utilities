@@ -4,20 +4,18 @@
 # WHY. Passing `anchors` to insitutype() REPLACES its selection, it does not add to it:
 # updateReferenceProfiles() calls find_anchor_cells() only when anchors is NULL. So 79b's
 # list, which names all 36 types, discarded InSituType's own cells for the 20 it was already
-# calibrating and capped each at 500. Measured on the retina refit (job 44200798 vs 44104719):
+# calibrating and capped each at 500.
 #
-#                     unanchored      79b-anchored
-#   named calls          88,823    103,699  (17,640 of them the pinning, which is automatic)
-#   named ON MERIT       88,823     86,059  -- 2,764 FEWER
-#
-# with the losses in exactly the types we cut back, each of which had held over a thousand:
-#   Oligodendrocyte 4,130 -> 211 | HRCA_astrocyte 2,789 -> 654 | Excitatory neuron 2,003 -> 6
-#   Allen_Astrocyte 1,653 -> 137 | Midget ganglion 1,772 -> 136
+# CORRECTION 2026-12-15: this job was built on the belief that the replacement cost 2,764
+# earned calls. It did not -- that count forgot the unanchored fit pins 12,764 of its own
+# derived anchors. Earned-to-earned: unanchored 76,059, 79b 86,059, this union 80,676. Both
+# anchored fits beat unanchored and 79b beat the union. Only Oligodendrocyte's loss is real
+# (2,130 -> 211 -> 232 earned) and the union did not fix it. See RETINA_TYPING.md.
 #
 # This job keeps InSituType's choice wherever it made one and falls back to 79b's only for the
 # types it dropped, so the re-fit asks "does calibrating the remaining types help" instead of
-# "is our anchor rule better than InSituType's" -- the question 44200798 asked by accident,
-# and lost.
+# "is our anchor rule better than InSituType's" -- which 44200798 asked, and on earned
+# calls answered YES (86,059 vs this union's 80,676).
 #
 # The native anchors are READ OFF the unanchored fit's $anchors, not recomputed: that vector
 # is the selection insitutype() actually made, under the real thresholds on the real gene

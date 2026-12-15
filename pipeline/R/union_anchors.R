@@ -4,24 +4,22 @@
 # WHY THIS EXISTS. Passing `anchors` to insitutype() does not ADD to what it would have
 # chosen -- it REPLACES it. updateReferenceProfiles() calls find_anchor_cells() only when
 # anchors is NULL, so a list naming all 36 types discards InSituType's own selection for the
-# 20 types it was already calibrating. On the retina refit that cost more than the 16 starved
-# types gained:
+# 20 types it was already calibrating.
 #
-#                     old fit        anchored fit (79b list)
-#   named calls       88,823         103,699  (of which 17,640 are the pinning)
-#   named on merit    88,823          86,059  -- 2,764 FEWER
-#
-# and the damage concentrated in exactly the types whose anchors we had cut back, every one
-# of which had held more than a thousand before and was capped at 500 by us:
-#
-#   Oligodendrocyte   4,130 -> 211      HRCA_astrocyte   2,789 -> 654
-#   Excitatory neuron 2,003 ->   6      Allen_Astrocyte  1,653 -> 137
-#   Midget ganglion   1,772 -> 136
+# CORRECTION 2026-12-15. This script was written on the belief that replacement cost the
+# retina refit 2,764 earned calls. It did not: that figure forgot that the UNANCHORED fit
+# pins its own derived anchors too (12,764 cells), so its earned count is 76,059, not
+# 88,823. Measured earned-to-earned, 79b's full replacement GAINED 10,000 calls and this
+# union gained 4,617 -- both beat unanchored, and replacement beat union. The one real loss
+# is Oligodendrocyte (2,130 -> 211 -> 232 earned), which restoring its native anchors did
+# not fix. The mechanism below is still true; the motivating numbers were not. See
+# RETINA_TYPING.md, "Three fits compared".
 #
 # So the fix is a union, not a replacement: keep InSituType's choice wherever it made one,
 # and fall back to ours only for the types it dropped. That also changes the question the
-# re-fit asks, from "is our anchor rule better than InSituType's" -- which we ran by accident
-# and lost -- to "does calibrating the remaining types help", which is the one we wanted.
+# re-fit asks, from "is our anchor rule better than InSituType's" -- which 79b's run
+# answered YES on earned calls, 86,059 to this union's 80,676 -- to "does calibrating the
+# remaining types help".
 #
 # WHERE THE NATIVE ANCHORS COME FROM. Not a re-run of find_anchor_cells() and not a
 # reimplementation of it: insitutype() stores its derived anchors on the fit, so `$anchors`

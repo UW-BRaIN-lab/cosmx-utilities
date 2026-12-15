@@ -988,8 +988,10 @@ thousands the pair shares. That is a counts argument and needs its own measureme
 Decided 2026-12-15. Do NOT merge #140 before the union re-fit is read — it changes the
 reference underneath the comparison and we lose the ability to attribute the result.
 
-1. **Read the union re-fit** (`stage4_refit_union`). Pass/fail is pre-registered: named calls
-   must exceed **108,837** (88,823 earned + 20,014 pinned) to beat the unanchored fit on merit.
+1. **Read the union re-fit** (`stage4_refit_union`) — DONE 2026-12-15, job 44220820. The
+   pass mark pre-registered here (108,837) was wrong: it treated the unanchored fit as having
+   no pinned cells. The correct bar was 96,073 (76,059 earned + 20,014 pinned); the union
+   scored 100,690 and passes, but 79b earned more. See the three-fit table below.
 2. **Re-run `panel_separability.py --tissue-stats`** with the refit's `gene_selection.csv`.
    This is what decides #140's fate, and it is minutes of work.
 3. **Then #140**, revised or withdrawn on that evidence — as drafted it argues the merges from
@@ -1005,41 +1007,42 @@ Merging #140 changes the type count, so the gene selection, the K sweep and the 
 all have to be rebuilt after it: 73 → 74 → 79b → 79d → 80. That is the reason to settle the
 reference before spending another anchor cycle, not after.
 
-**79d — the anchored re-fit FAILED, and why.** Job 44200798 ran 79b's list over all 36
-types. The calibration worked (`Estimate platform effect given 17640 anchor across 36 cell
-types`, no "too few anchors"), and the fit was worse:
+**Three fits compared — and a correction (2026-12-15).** An earlier version of this section
+called the 79b re-fit a failure. That was a bookkeeping error: it subtracted the pinned cells
+from the anchored runs and NOT from the unanchored baseline. But `insitutype()` overwrites the
+anchors it derives itself exactly as it overwrites a supplied list, so the unanchored fit's
+named calls include its own 12,764 pinned cells. Earned = named minus pinned, for every run:
 
-| | unanchored 44104719 | 79b-anchored 44200798 |
-|---|---|---|
-| named calls | 88,823 (11.18%) | 103,699 (13.05%) |
-| of which pinned | 0 | 17,640 |
-| **named on merit** | **88,823** | **86,059 (10.83%)** |
+| fit | job | named | pinned | **earned** |
+|---|---|---|---|---|
+| unanchored | 44104719 | 88,823 | 12,764 | **76,059** (9.57%) |
+| 79b list, all 36 types ours | 44200798 | 103,699 | 17,640 | **86,059** (10.83%) |
+| 79d union, native + ours | 44220820 | 100,690 | 20,014 | **80,676** (10.15%) |
 
-The whole headline gain is the pinning overwrite, which is automatic. Earned calls fell by
-2,764, and the de novo sink did not move (237,671 -> 238,122; the letters are relabelled
-between runs, so compare sizes, never names).
+**79b is the best of the three: +10,000 earned calls (+13%).** The union beats unanchored by
+4,617 but loses to 79b by 5,383. Per-type pinned counts for the unanchored fit are 79d's
+"native" rows, read off that fit's own `$anchors`.
 
-The cause is that `anchors` REPLACES InSituType's selection rather than adding to it --
-`updateReferenceProfiles()` calls `find_anchor_cells()` only when `anchors` is NULL. So the
-list stripped the 20 working types back to 500 cells each. Every type that had held over a
-thousand native anchors collapsed: Oligodendrocyte 4,130 -> 211, HRCA_astrocyte 2,789 -> 654,
-Excitatory neuron 2,003 -> 6, Allen_Astrocyte 1,653 -> 137, Midget ganglion 1,772 -> 136.
-Not every move is explained by anchor count -- Allen_VSMC gained anchors and still lost 1,802,
-Allen_endothelial gained 4,923 -- because changing any profile reshuffles what all the others
-win. But the net is negative and the losses sit where we cut.
+The "replacement destroyed the working types" story that motivated 79d was mostly the same
+bookkeeping error. Compared earned-to-earned: `Excitatory neuron` earned **3** cells in the
+unanchored fit (2,000 pinned) — it was already pinned-only, never collapsed; `Midget ganglion`
+went 41 -> 136 -> 217; `Allen_Astrocyte` 158 -> 137 -> 21. 79d was built to repair a loss that
+was largely not there.
 
-79d fixes it by UNION: InSituType's own cells for the types it calibrated, 79b's only for the
-16 it dropped. The native side is read off the unanchored fit's `$anchors`, which is the
-selection it actually made, not a recomputation. Point `NATIVE_RDS` at the UNANCHORED fit;
-79d refuses an anchored one by name.
+**One loss is real and unexplained: `Oligodendrocyte` earned 2,130 -> 211 (79b) -> 232
+(union).** Restoring its 2,000 native anchors did not help, so its anchor count is not the
+cause; a newly calibrated type is taking its cells. `OPC` is the obvious suspect in the union
+(+5,460 earned) but `Oligodendrocyte` collapsed under 79b too, where `OPC` gained only 941.
+White matter and optic nerve are 44.6% of this cohort, so where those cells went has to be
+measured before any anchored fit is adopted.
 
-```bash
-cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit NATIVE_RDS=stage4_refit/insitutype_result.rds sbatch pipeline/slurm/79d_union_anchors.sh
-```
+Two other large movers need the same scrutiny before being called gains: `Allen_endothelial`
++5,454 earned under 79b (but only +435 under the union, on a similar anchor count — so WHICH
+cells anchor it matters, not how many), and `Allen_Fibroblast` +2,319 under 79b, -1,910 under
+the union.
 
-Then re-fit with `ANCHORS=stage4_refit/anchors/union_anchors.csv` into a THIRD directory, so
-both earlier fits stay comparable. If that run also loses earned calls, anchoring cannot
-rescue these 16 types and the question becomes whether they belong in the reference at all.
+79d stays in the toolchain — union is still a legitimate option and its result is above — but
+the case for it rested on the error and should not be cited.
 
 Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
 and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
