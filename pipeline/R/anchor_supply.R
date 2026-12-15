@@ -173,34 +173,47 @@ for (cf in cosine_floors) for (df in depth_floors) {
                excl_share = round(exclusive_share, 3), taken_by)], nrows = 100)
 }
 
-# --- the verdict, at the most permissive floor --------------------------------
-cf <- min(cosine_floors); df <- min(depth_floors)
-at <- rows[cosine_floor == cf & depth_floor == df]
-if (length(pinned_counts)) {
+# --- reach, then the verdict, at EVERY cosine floor ---------------------------
+# Reported per floor rather than once at the most permissive one. The first run of this
+# stage floored at 0.3 and upward, saw nine empty pools and called them absent supply; at
+# 0.1 the same nine hold 68k-344k candidates each. A verdict quoted at a single floor hides
+# exactly that, so every floor gets its own, and the reach line above it says how much of
+# the cohort the floor admits at all.
+#
+# n_exclusive sums to a count of CELLS, not of type-cell pairs: a cell clearing the floor
+# for any type necessarily clears it for its own argmax, so it is counted once, there.
+df <- min(depth_floors)
+n_cells <- nrow(x)
+if (length(pinned_counts)) for (cf in cosine_floors) {
+  at <- rows[cosine_floor == cf & depth_floor == df]
+  reach <- sum(at$n_exclusive)
+  cat(sprintf("\n================ verdict at cosine >= %.2f, depth >= %g ================\n", cf, df))
+  cat(sprintf("reach: %d of %d cells (%.1f%%) are within this cosine of their best reference type\n",
+              reach, n_cells, 100 * reach / n_cells))
   starved <- at[n_pinned == 0L]
   competition <- starved[n_candidates >= 100 & n_exclusive < 20]
   absent <- starved[n_candidates < 100]
-  cat(sprintf("\n================ verdict at cosine >= %.2f, depth >= %g ================\n", cf, df))
   cat(sprintf("%d uncalibrated type%s.\n", nrow(starved),
               if (nrow(starved) == 1) "" else "s"))
   if (nrow(competition)) {
-    cat(sprintf("\n%d lost to COMPETITION -- the cells exist, a neighbour takes them. An\n",
+    cat(sprintf("\n%d lost to COMPETITION at this floor -- the cells clear it, a neighbour\n",
                 nrow(competition)))
-    cat("explicit `anchors` argument calibrates these; a looser threshold will not, because\n")
-    cat("the cells already clear the threshold and lose the per-cell contest:\n")
+    cat("takes them. A looser threshold does not help these; an explicit `anchors` argument\n")
+    cat("does, because the contest is what they lose, not the bar:\n")
     print(competition[, .(type, n_candidates, n_exclusive, taken_by)], nrows = 100)
   }
   if (nrow(absent)) {
-    cat(sprintf("\n%d %s NO SUPPLY -- fewer than 100 cells resemble the profile at all.\n",
+    cat(sprintf("\n%d %s no supply AT THIS FLOOR -- under 100 cells reach it. Whether that is\n",
                 nrow(absent), if (nrow(absent) == 1) "has" else "have"))
-    cat("No anchor scheme calibrates these. Merge them or drop them from the reference:\n")
+    cat("a property of the tissue or of the floor is answered by the lower floors below, not\n")
+    cat("here: check the same type there before concluding anything about the reference:\n")
     print(absent[, .(type, n_candidates, n_exclusive)], nrows = 100)
   }
   undecided <- nrow(starved) - nrow(competition) - nrow(absent)
   if (undecided > 0) {
     cat(sprintf("\n%d fall between the two (supply present, some exclusive cells, still no\n",
                 undecided))
-    cat("pinned cells) -- read their rows above before deciding.\n")
+    cat("pinned cells) -- read their rows in the table above.\n")
   }
 }
 

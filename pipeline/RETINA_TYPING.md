@@ -834,10 +834,26 @@ calibration step never saw them.
 **The cosine bar, not the likelihood ratio, is what starves a type.** The earlier reading —
 that a collinear neighbour wins the per-cell contest and the loser goes uncalibrated — holds
 for exactly ONE of the 16 uncalibrated types (`Mona_myelinating Schwann cell`, 583 candidates,
-3 exclusive, lost to `Mona_astrocyte`). Nine have essentially no pool at all: `Cone
-photoreceptor`, `HRCA_rod bipolar cell` and `OPC` have **zero** cells at cosine 0.30, and
+3 exclusive, lost to `Mona_astrocyte`). Nine have no pool at 0.30 at all: `Cone
+photoreceptor`, `HRCA_rod bipolar cell` and `OPC` have **zero** cells there, and
 `Allen_Microglia` has two — yet those four were given 5,023, 1,416, 1,316 and 137 cells, on
 profiles no cell in the cohort resembles at the bar InSituType itself uses.
+
+**That emptiness is the FLOOR, not the tissue** (job 44192350, floors extended down to 0.1).
+At cosine 0.10 the same nine hold 68,774 to 343,805 candidates each, and every one has
+between 278 and 6,938 argmax-exclusive cells — more than the 2,000 InSituType would take.
+No reference type is absent from this tissue. What collapses instead is the *meaning* of the
+bar: **reach goes from 5.6% of cells at 0.30 to 77.9% at 0.10**, exclusive shares for the
+starved types run 0.2-10%, and `HRCA_astrocyte` is the argmax for 22 of the 36 types. At 0.10
+nearly every cell is within the bar of nearly every profile, so lowering `min_anchor_cosine`
+to AtoMx's 0.1 would not hand `Cone photoreceptor` cone-like cells — it would hand it cells.
+
+**The cohort sits in a gap, and no single threshold closes it.** Where similarity still
+discriminates (0.30) 94.4% of cells reach nothing; where cells are plentiful (0.10)
+similarity no longer discriminates. So the lever is not a threshold at all but a RANK:
+per type, the top N cells by cosine among its argmax-exclusive pool, passed to
+`insitutype()`'s `anchors` argument, which we currently leave NULL. At 0.10 every starved
+type has enough of a pool for that to be well defined.
 
 **The supply count predicts the pinned count.** For nine calibrated types the two agree within
 a few per cent — rod 498 pinned / 500 candidates, `Allen_VSMC` 315/316, `Allen_Committed OPC`

@@ -143,8 +143,19 @@ stopifnot("a higher cosine floor cannot grow a pool" =
 # The verdict block must name B as competition and D as absent, and must not confuse them.
 out <- paste(res, collapse = "\n")
 stopifnot("verdict names the competition case" = grepl("COMPETITION", out))
-stopifnot("verdict names the no-supply case" = grepl("NO SUPPLY", out))
-cat("verdict block splits competition from absent supply\n")
+stopifnot("verdict names the no-supply case" = grepl("no supply AT THIS FLOOR", out))
+
+# One verdict per cosine floor, not one at the most permissive. Quoting a single floor is
+# how the first run on the refit mistook nine floor-limited types for absent supply.
+n_verdicts <- length(regmatches(out, gregexpr("verdict at cosine", out))[[1]])
+stopifnot("a verdict per cosine floor" = n_verdicts == 2)
+stopifnot("each verdict names its own floor" =
+            grepl("verdict at cosine >= 0.30", out) && grepl("verdict at cosine >= 0.90", out))
+
+# The reach line must count CELLS, not type-cell pairs: every cell here clears 0.3 for its
+# own argmax type, so reach is 450 of 450, not the 750 the candidate columns sum to.
+stopifnot("reach counts cells once" = grepl("reach: 450 of 450 cells \\(100.0%\\)", out))
+cat("verdict runs per floor, reach counts cells once\n")
 
 # --- depth table --------------------------------------------------------------
 dep <- fread(depth_csv)
