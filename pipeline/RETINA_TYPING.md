@@ -929,6 +929,42 @@ be. Reads obs only, backed.
 cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit STAGE4_DIR=stage4_refit sbatch pipeline/slurm/79c_anchor_regions.sh
 ```
 
+**79d — the anchored re-fit FAILED, and why.** Job 44200798 ran 79b's list over all 36
+types. The calibration worked (`Estimate platform effect given 17640 anchor across 36 cell
+types`, no "too few anchors"), and the fit was worse:
+
+| | unanchored 44104719 | 79b-anchored 44200798 |
+|---|---|---|
+| named calls | 88,823 (11.18%) | 103,699 (13.05%) |
+| of which pinned | 0 | 17,640 |
+| **named on merit** | **88,823** | **86,059 (10.83%)** |
+
+The whole headline gain is the pinning overwrite, which is automatic. Earned calls fell by
+2,764, and the de novo sink did not move (237,671 -> 238,122; the letters are relabelled
+between runs, so compare sizes, never names).
+
+The cause is that `anchors` REPLACES InSituType's selection rather than adding to it --
+`updateReferenceProfiles()` calls `find_anchor_cells()` only when `anchors` is NULL. So the
+list stripped the 20 working types back to 500 cells each. Every type that had held over a
+thousand native anchors collapsed: Oligodendrocyte 4,130 -> 211, HRCA_astrocyte 2,789 -> 654,
+Excitatory neuron 2,003 -> 6, Allen_Astrocyte 1,653 -> 137, Midget ganglion 1,772 -> 136.
+Not every move is explained by anchor count -- Allen_VSMC gained anchors and still lost 1,802,
+Allen_endothelial gained 4,923 -- because changing any profile reshuffles what all the others
+win. But the net is negative and the losses sit where we cut.
+
+79d fixes it by UNION: InSituType's own cells for the types it calibrated, 79b's only for the
+16 it dropped. The native side is read off the unanchored fit's `$anchors`, which is the
+selection it actually made, not a recomputation. Point `NATIVE_RDS` at the UNANCHORED fit;
+79d refuses an anchored one by name.
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit NATIVE_RDS=stage4_refit/insitutype_result.rds sbatch pipeline/slurm/79d_union_anchors.sh
+```
+
+Then re-fit with `ANCHORS=stage4_refit/anchors/union_anchors.csv` into a THIRD directory, so
+both earlier fits stay comparable. If that run also loses earned calls, anchoring cannot
+rescue these 16 types and the question becomes whether they belong in the reference at all.
+
 Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
 and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
 gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
