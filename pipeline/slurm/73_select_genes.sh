@@ -4,6 +4,12 @@
 # that are above background OR moderate-to-high in >=1 profile, and writes kept_genes.txt.
 # Sweep BG_MULT / REF_QUANTILE until the union lands in the 3000-5000 band (see summary).
 #
+# GENE_SELECT_SUBDIR (default gene_selection) is where the four outputs land under
+# STAGE4_DIR. Stage 73 overwrites kept_genes.txt unconditionally, which is fine when there
+# is one gene set in play and a trap once you are sweeping: a MIN_DETECTION run destroyed
+# the canonical 3436-gene list of the retina refit. Give every sweep its own subdir and
+# leave the canonical one alone.
+#
 # MIN_DETECTION (default 0 = off, the original union) additionally requires a criterion-2
 # gene to be seen in THIS tissue, as a multiple of the same background rate BG_MULT uses.
 # Band membership is not the only thing that matters: the retina refit kept 3436 genes, in
@@ -78,7 +84,7 @@ apptainer exec \
     Rscript "${PIPELINE_DIR}/R/select_informative_genes.R" \
         --input "$WORK/anchor_input.h5" \
         --reference "$WORK/reference.csv" \
-        --out-dir "$WORK/gene_selection" \
+        --out-dir "$WORK/${GENE_SELECT_SUBDIR:-gene_selection}" \
         --bg-mult "${BG_MULT:-3}" \
         --ref-quantile "${REF_QUANTILE:-0.5}" \
         --min-detection "${MIN_DETECTION:-0}" \
@@ -86,10 +92,10 @@ apptainer exec \
         --target-max "${TARGET_MAX:-5000}" \
         --max-cells "${GENE_SELECT_MAX_CELLS:-500000}"
 
-echo "Uploading gene-selection outputs to Kopah (${STAGE4}/gene_selection)..."
+echo "Uploading gene-selection outputs to Kopah (${STAGE4}/${GENE_SELECT_SUBDIR:-gene_selection})..."
 for f in kept_genes.txt excluded_genes.csv gene_selection.csv gene_selection_summary.txt; do
-    s5cmd cp "$WORK/gene_selection/$f" \
-        "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE4}/gene_selection/$f"
+    s5cmd cp "$WORK/${GENE_SELECT_SUBDIR:-gene_selection}/$f" \
+        "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${STAGE4}/${GENE_SELECT_SUBDIR:-gene_selection}/$f"
 done
 
 echo "=== gene selection summary ==="
