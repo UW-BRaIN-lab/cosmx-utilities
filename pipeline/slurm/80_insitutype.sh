@@ -18,6 +18,16 @@
 # FAQ-pruned gene set from 73_select_genes.sh.
 # Optional: ANCHORS=<stage4>/anchors/anchors.csv supplies explicit pinned cells from
 # 79b_rank_anchors.sh instead of letting InSituType derive its own.
+#
+# ALWAYS read this out of the .err when the job finishes — it is the first and cheapest
+# statement of whether the reference was calibrated, and it is easy to scroll past:
+#     grep -A2 "too few anchors" pipeline/logs/insitutype_<jobid>.err
+#     grep "Estimate platform effect" pipeline/logs/insitutype_<jobid>.err
+# The first names every type that ended with <= insufficient_anchors_thresh (20) pinned
+# cells and was dropped from the platform-effect estimation; the second says how many types
+# survived. On the 2026-12-13 retina refit it named 16 of 36 types, which is the whole of
+# what 77/77b went on to measure. Those types are NOT removed from the fit: they still win
+# cells, on profiles the platform correction was never estimated from.
 
 #SBATCH --job-name=cosmx-insitutype
 # glioblastoma has no dedicated CPU node -> ckpt (free, preemptible). --requeue

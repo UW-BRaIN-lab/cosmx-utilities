@@ -884,6 +884,20 @@ cosine; ours is a cosine ordering. That is the whole of the ganglion inversion. 
 `updateReferenceProfiles()`'s 0.01 — and that any type ending with ≤ 20 anchors is announced
 in the stage-80 `.err` as *"removed from consideration"*.
 
+**Read stage 80's own `.err` first — it says this before any diagnostic does.**
+
+```bash
+grep -A2 "too few anchors" pipeline/logs/insitutype_<jobid>.err && grep "Estimate platform effect" pipeline/logs/insitutype_<jobid>.err
+```
+
+On the refit (job 44104719) those two lines read *"too few anchors ... removed from
+consideration"* for **exactly the 16 types** 77 later found uncalibrated, and *"Estimate
+platform effect given 12764 anchor across 20 cell types"* — the same 12,764 over 20. The
+whole finding was in the log on 2026-12-13. "Removed from consideration" means removed from
+the PLATFORM-EFFECT ESTIMATION, not from the fit: those types still won 5,023 cone, 4,205
+amacrine, 1,316 OPC and so on, on profiles the correction was never estimated from. Run this
+grep on every stage-80 job before anything else.
+
 **Run 2026-12-14** (job 44193461): 71.1% of cells eligible at cosine ≥ 0.10 / depth ≥ 100;
 **36 of 36 types anchored, 0 refused**; 17,640 cells pinned (2.22% of the cohort). Every one
 of the 16 previously-starved types reached the 500 cap except `Mona_VSMC` (pool 140). Read
