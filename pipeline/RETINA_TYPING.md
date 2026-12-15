@@ -912,6 +912,23 @@ coherence is a type the tissue does not hold, and no anchoring fixes that.
 cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 KEEP_GENES_KEY=stage4_refit/gene_selection/kept_genes.txt sbatch pipeline/slurm/79b_rank_anchors.sh
 ```
 
+**79c — are the incoherent types absent, or just somewhere else?** 79b's run flagged four
+types low on BOTH `med_cos` and `coherence`, and all four are Mona: `Mona_Schwann` 0.14/0.32,
+`Mona_VSMC` 0.15/0.35, `Mona_myelinating Schwann` 0.20/0.46, `Mona_pigmented epithelial`
+0.19/0.46. "Drop them" is the obvious reading and may be wrong — Schwann cells belong in
+optic nerve and the pigmented types in RPE/choroid, so a type genuinely confined to a
+minority region looks incoherent measured across a retina-dominated cohort.
+
+79c asks where the anchors landed, using the same cohort-normalised concentration as 79 —
+`(share − baseline) / (1 − baseline)`, which means the same thing in a region of any size,
+unlike raw percentages. Concentrated + incoherent is a real population the profile describes
+badly, and must NOT be dropped on coherence; spread + incoherent is a scattering, and should
+be. Reads obs only, backed.
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit STAGE4_DIR=stage4_refit sbatch pipeline/slurm/79c_anchor_regions.sh
+```
+
 Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
 and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
 gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
