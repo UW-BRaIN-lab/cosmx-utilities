@@ -16,6 +16,8 @@
 #   ${KOPAH_PREFIX}/reference/${REFERENCE_BASENAME}  (see pipeline/reference/README.md).
 # Optional: KEEP_GENES=<stage4>/gene_selection/kept_genes.txt restricts the panel to the
 # FAQ-pruned gene set from 73_select_genes.sh.
+# Optional: ANCHORS=<stage4>/anchors/anchors.csv supplies explicit pinned cells from
+# 79b_rank_anchors.sh instead of letting InSituType derive its own.
 
 #SBATCH --job-name=cosmx-insitutype
 # glioblastoma has no dedicated CPU node -> ckpt (free, preemptible). --requeue
@@ -85,6 +87,19 @@ if [[ -n "${KEEP_GENES:-}" ]]; then
     echo "Restricting typing to pruned panel from ${KEEP_GENES}"
 fi
 
+# Optional explicit pinned cells (79b_rank_anchors.sh). ANCHORS is a Kopah key under
+# ${KOPAH_PREFIX}/ to an anchors.csv; unset = updateReferenceProfiles() derives its own
+# through find_anchor_cells(), which on the retina refit left 16 of 36 types uncalibrated.
+# The gene list used to rank them MUST be the one set in KEEP_GENES above, or the ranking
+# is of a different quantity than the fit scores with.
+ANCHOR_ARG=()
+if [[ -n "${ANCHORS:-}" ]]; then
+    s5cmd cp "s3://${KOPAH_BUCKET}/${KOPAH_PREFIX}/${ANCHORS}" "$WORK/anchors.csv"
+    ANCHOR_ARG=(--anchors "$WORK/anchors.csv")
+    echo "Pinning cells from ${ANCHORS} — insitutype() OVERWRITES each one's label with its"
+    echo "anchor type, so every listed cell is a guaranteed call; see 79b_rank_anchors.sh."
+fi
+
 apptainer exec \
     --bind "${PIPELINE_DIR}:${PIPELINE_DIR}" \
     --bind "${WORK}:${WORK}" \
@@ -101,7 +116,8 @@ apptainer exec \
         --refinement "${REFINEMENT:-false}" \
         --n-starts "${N_STARTS:-10}" \
         --max-iters "${MAX_ITERS:-40}" \
-        ${KEEP_ARG[@]+"${KEEP_ARG[@]}"}
+        ${KEEP_ARG[@]+"${KEEP_ARG[@]}"} \
+        ${ANCHOR_ARG[@]+"${ANCHOR_ARG[@]}"}
 
 echo "Uploading InSituType result to Kopah..."
 s5cmd cp "$WORK/insitutype_result.h5" \

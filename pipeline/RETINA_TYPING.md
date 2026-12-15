@@ -855,6 +855,42 @@ per type, the top N cells by cosine among its argmax-exclusive pool, passed to
 `insitutype()`'s `anchors` argument, which we currently leave NULL. At 0.10 every starved
 type has enough of a pool for that to be well defined.
 
+**79b — the rank-based anchor list.** Builds exactly that. Per reference type it takes the
+cells that type wins outright (argmax over all reference profiles, so the pools are disjoint
+by construction) and keeps the top `N_ANCHOR_CELLS` by cosine. Both arms of a collinear pair
+get calibrated from their own best evidence instead of one taking all, and no absolute bar is
+chosen. It refuses a type whose pool is under `MIN_ANCHORS` rather than declaring a profile
+platform-corrected on a handful of cells.
+
+⚠ **Every anchor is a guaranteed call, not a candidate.** The last line of `insitutype()` is
+`out$clust[!is.na(anchors)] <- anchors[...]`, a hard overwrite that ignores the likelihoods.
+At the default 500 per type on 34 types that is up to 17,000 cells, ~2.1% of the cohort,
+force-labelled — including for a type the tissue may not contain. 79b prints the total; check
+it against the fit's per-type counts afterwards, and treat any type whose final count is close
+to its anchor count as unsupported by anything but the pinning.
+
+A profile that is never any cell's argmax gets nothing, at any floor, and that is the correct
+answer: merging or dropping it is the remaining move. On the refit all 16 starved types have
+argmax pools of 278–6,938 at cosine 0.10, so this reaches all of them.
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 KEEP_GENES_KEY=stage4_refit/gene_selection/kept_genes.txt sbatch pipeline/slurm/79b_rank_anchors.sh
+```
+
+Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
+and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
+gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
+compared rather than one overwriting the other:
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit_anchored INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes.txt ANCHORS=stage4_refit/anchors/anchors.csv N_CLUSTS=27 sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
+Then 77 and 77b again on `stage4_refit_anchored`. The test is whether all 34 types receive
+pinned cells AND the named share rises above the refit's 11.2% — the first without the second
+would mean the anchors calibrated the profiles without making them competitive, which is a
+real possible outcome given how flat the de novo profiles are.
+
 **The supply count predicts the pinned count.** For nine calibrated types the two agree within
 a few per cent — rod 498 pinned / 500 candidates, `Allen_VSMC` 315/316, `Allen_Committed OPC`
 23/23, `Allen_Fibroblast` 130/133, `HRCA_RPE` 181/184, `Horizontal cell` 23/24,

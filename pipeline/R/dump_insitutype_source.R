@@ -53,7 +53,11 @@ show_fn <- function(name) {
 # 77b's raw-cosine argmax inverts for the ganglion pair — Parasol holds 3,036 argmax cells
 # and was pinned 0, while Midget holds 42 and was pinned 1,731. Until it is dumped, any
 # statement about which bar a starved type failed is inference, not reading.
+# find_anchor_cells turned out to be a wrapper: get_anchor_stats applies min_cosine and
+# choose_anchors_from_stats applies n_cells, min_scaled_llr and insufficient_anchors_thresh.
+# Those two hold the actual selection rule, so dumping only the wrapper answers nothing.
 for (fn in c("insitutypeML", "insitutype", "updateReferenceProfiles", "find_anchor_cells",
+             "get_anchor_stats", "choose_anchors_from_stats", "alignGenes",
              "update_logliks_with_cohort_freqs", "refineClusters", "refineAnchors",
              "chooseAnchors")) show_fn(fn)
 

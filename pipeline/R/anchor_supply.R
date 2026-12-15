@@ -44,8 +44,9 @@ suppressPackageStartupMessages({
   library(Matrix)
   library(data.table)
 })
-source(file.path(dirname(sub("--file=", "",
-       grep("--file=", commandArgs(FALSE), value = TRUE)[1])), "read_anchor_h5.R"))
+R_DIR <- dirname(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)[1]))
+source(file.path(R_DIR, "read_anchor_h5.R"))
+source(file.path(R_DIR, "reference_cosine.R"))
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
@@ -63,23 +64,6 @@ parse_args <- function(args) {
 }
 
 parse_numbers <- function(s) as.numeric(strsplit(s, ",", fixed = TRUE)[[1]])
-
-# Cosine of every cell against every reference profile. Columns of `ref` are unit-normalised
-# first, so the product needs dividing only by each cell's own norm. Kept sparse on the left:
-# the only dense object is the cells x types result.
-cosine_cells_to_profiles <- function(x, ref) {
-  col_norm <- sqrt(Matrix::colSums(ref * ref))
-  col_norm[col_norm == 0] <- NA_real_                # an all-zero profile has no direction
-  ref_unit <- sweep(ref, 2L, col_norm, "/")
-  ref_unit[is.na(ref_unit)] <- 0
-  # Square in the value slot rather than with `x * x`: the sparsity pattern is unchanged,
-  # so this avoids materialising a second cohort-sized sparse matrix to take norms from.
-  x_sq <- x; x_sq@x <- x_sq@x^2
-  cell_norm <- sqrt(Matrix::rowSums(x_sq))
-  rm(x_sq)
-  cell_norm[cell_norm == 0] <- NA_real_              # an empty cell has no direction either
-  as.matrix(x %*% ref_unit) / cell_norm
-}
 
 opt <- parse_args(commandArgs(trailingOnly = TRUE))
 stopifnot("--input is required" = !is.null(opt$input))
