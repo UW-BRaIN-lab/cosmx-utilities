@@ -42,7 +42,14 @@ read_anchor_h5 <- function(path, max_cells = NULL, seed = 0L) {
   # BEFORE transposing, so the big anchor never materializes a full cells x genes copy.
   if (!is.null(max_cells) && max_cells < ncol(counts_gxc)) {
     n_before <- ncol(counts_gxc)
-    if (seed != 0L) set.seed(seed)
+    # Seed unconditionally. This used to read `if (seed != 0L)`, which made the DEFAULT the
+    # one value that skipped seeding: every caller takes seed = 0L, so the subsample came
+    # from whatever RNG state the session happened to start in and no run could be
+    # reproduced. Two stage-73 runs over the same 794,769-cell input measured background
+    # rates of 0.0327 and 0.0326 and kept gene sets that were not nested, which is not
+    # possible from the same cells. Nothing downstream wants an unseeded draw; a caller that
+    # wants a different subsample passes a different seed.
+    set.seed(seed)
     keep <- sort(sample.int(n_before, max_cells))
     counts_gxc <- counts_gxc[, keep, drop = FALSE]
     neg <- neg[keep]
