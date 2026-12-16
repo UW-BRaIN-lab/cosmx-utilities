@@ -1059,6 +1059,39 @@ calibration is pulling mature oligodendrocytes, and 79b cannot be adopted as is.
 for de novo clusters in gray matter, the move may be a correction, consistent with 79c finding
 Oligodendrocyte's anchors in gray matter rather than white matter.
 
+**Result (2026-12-15, jobs 44226023 and 44227634).** Both runs reproduce the earned totals per
+cell (76,059 / 86,059 / 80,676). Together the three fits form a near-factorial design:
+
+- The 20 natively anchored types have the SAME anchors in the unanchored fit and the union, and
+  different ones in 79b.
+- The 16 starved types have nearly the same anchors in 79b and the union (the union's fallback
+  is 79b's list minus 390 collisions), and none in the unanchored fit.
+
+So an effect seen in both anchored fits comes from calibrating the starved types. An effect seen
+in 79b alone comes from replacing the native anchors.
+
+| Effect (vs unanchored) | 79b | union | So it comes from |
+|---|---|---|---|
+| Earned Oligodendrocyte -> a de novo cluster | 1,944 of 2,130 (`z`) | 1,899 of 2,130 (`a`) | the starved types (shared) |
+| ... share of those cells in optic nerve | 50.8% | 49.6% | |
+| Allen_endothelial cell earned from unanchored `u` | 5,443 | 468 | 79b's native anchors |
+| Midget -> Parasol ganglion, net | 357 | <= 7 | 79b's native anchors |
+| HRCA_RPE -> Allen_Committed OPC, net | 146 | <= 7 | 79b (Committed OPC: 500 ours vs 23 native) |
+| OPC earned from unanchored `s` | 1,440 | 5,796 | shared; union OPC is 11.7% adjacent soft tissue |
+
+The Oligodendrocyte loss survives with Oligodendrocyte's own anchors held fixed, so 79b's choice
+of Oligodendrocyte anchors did not cause it. The earlier reading, that 79b calibrated on cells
+the unanchored fit called `w`, is withdrawn.
+
+With `rescale = TRUE, refit = FALSE`, a type's anchors reach its profile only through the
+platform effect. That effect is estimated once, from all anchors pooled ("Estimate platform
+effect given N anchor across K cell types"). Adding 16 types to the pool changes every profile.
+
+Still open:
+- Are the de novo destinations the cohort sink, or an oligodendrocyte-like cluster? The union's
+  `a` is its largest de novo cluster, at 167,842 cells.
+- Did the Oligodendrocyte profile itself move between fits?
+
 Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
 and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
 gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
