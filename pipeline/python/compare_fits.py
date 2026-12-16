@@ -195,9 +195,18 @@ def main(argv: list[str] | None = None) -> int:
     # --- focus types --------------------------------------------------------------
     outflows, inflows, region_rows = [], [], []
     for focus in args.focus:
+        # A de novo letter names a cluster only within its own fit, so it is traced from fit A
+        # alone: B's cluster of the same letter is unrelated and must not appear beside it.
+        denovo_focus = bool(denovo.match(focus))
+        if denovo_focus and focus not in set(cells.label_a):
+            sys.exit(f"ERROR: --focus {focus!r} is a de novo letter not used in {A}; a letter "
+                     f"is traced from fit A only")
         if focus not in set(cells.label_a) | set(cells.label_b):
             sys.exit(f"ERROR: --focus {focus!r} is not a label in either fit")
         print(f"\n{'=' * 24} {focus} {'=' * 24}")
+        if denovo_focus:
+            print(f"NOTE: {focus!r} is a de novo letter, traced from {A} only; {B}'s {focus!r} "
+                  "is a different cluster and is not shown.")
 
         for status in (EARNED, PINNED):
             sub = cells[(cells.label_a == focus) & (cells.status_a == status)]
@@ -212,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             t.insert(0, f"status_{A}", status); t.insert(0, "focus", focus)
             outflows.append(t)
 
-        for status in (EARNED, PINNED):
+        for status in (() if denovo_focus else (EARNED, PINNED)):
             sub = cells[(cells.label_b == focus) & (cells.status_b == status)]
             if not len(sub):
                 continue
@@ -227,9 +236,10 @@ def main(argv: list[str] | None = None) -> int:
             groups = {
                 f"earned {focus} in {A}": cells.index[(cells.label_a == focus)
                                                       & (cells.status_a == EARNED)],
-                f"earned {focus} in {B}": cells.index[(cells.label_b == focus)
-                                                      & (cells.status_b == EARNED)],
             }
+            if not denovo_focus:
+                groups[f"earned {focus} in {B}"] = cells.index[(cells.label_b == focus)
+                                                               & (cells.status_b == EARNED)]
             left = cells[(cells.label_a == focus) & (cells.status_a == EARNED)
                          & (cells.label_b != focus)]
             for dest, n in left.label_b.value_counts().head(3).items():
@@ -252,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if outflows:
         pd.concat(outflows, ignore_index=True).to_csv(out / "focus_outflow.csv", index=False)
+    if inflows:
         pd.concat(inflows, ignore_index=True).to_csv(out / "focus_inflow.csv", index=False)
     if region_rows:
         pd.concat(region_rows, ignore_index=True).to_csv(out / "focus_regions.csv", index=False)

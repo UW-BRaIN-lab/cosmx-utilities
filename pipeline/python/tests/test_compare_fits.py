@@ -128,7 +128,28 @@ gm_baseline = r[(r.region == "Gray matter")].cohort_share.iloc[0]
 assert 0 < gm_baseline < 1
 print("cells that left for OPC are 100% white matter, concentration 1.0")
 
-# --- 6. refusals -------------------------------------------------------------
+# --- 6. a de novo letter is traced from fit A only ----------------------------
+# A's `q` (100 cells) became B's `s`; B's own `q` is A's `r` (115 cells) and must not appear.
+out_q = tmp / "denovo_focus"
+res_q = subprocess.run([sys.executable, str(SCRIPT), "--a", str(tmp / "a.csv"), "--label-a",
+                        "unanchored", "--b", str(tmp / "b.csv"), "--label-b", "anchored",
+                        "--focus", "q", "--h5ad", str(tmp / "qc.h5ad"),
+                        "--output-dir", str(out_q)], capture_output=True, text=True)
+assert res_q.returncode == 0, res_q.stdout + res_q.stderr
+oq = pd.read_csv(out_q / "focus_outflow.csv")
+assert oq[oq.label_b == "s"].n.iloc[0] == 100, oq
+assert not (out_q / "focus_inflow.csv").exists() or pd.read_csv(out_q / "focus_inflow.csv").empty, (
+    "B's unrelated `q` must not be traced")
+rq = pd.read_csv(out_q / "focus_regions.csv")
+assert not rq.group.str.contains("in anchored").any(), "no B-side Region row for a letter"
+assert "is a de novo letter, traced from unanchored only" in res_q.stdout
+bad_q = subprocess.run([sys.executable, str(SCRIPT), "--a", str(tmp / "a.csv"),
+                        "--b", str(tmp / "b.csv"), "--focus", "zz",
+                        "--output-dir", str(tmp / "zz")], capture_output=True, text=True)
+assert bad_q.returncode != 0 and "traced from fit A only" in bad_q.stderr + bad_q.stdout
+print("a de novo letter is traced from fit A only; B's same-letter cluster never appears")
+
+# --- 7. refusals -------------------------------------------------------------
 bad, _ = run("--focus", "Microglia", expect_ok=False)
 assert bad.returncode != 0 and "Microglia" in bad.stderr + bad.stdout
 pd.DataFrame([{"cell_id": "X", "label": "q", "pinned_type": "q", "prob": 0.5}]).to_csv(

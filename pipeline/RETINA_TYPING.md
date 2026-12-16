@@ -1092,6 +1092,66 @@ Still open:
   `a` is its largest de novo cluster, at 167,842 cells.
 - Did the Oligodendrocyte profile itself move between fits?
 
+**The destination is `w`, not the sink (transitions.csv, 2026-12-15).** Both anchored fits send
+the oligodendrocytes to a de novo cluster built mostly from the unanchored fit's own `w`:
+
+| Destination | Cells | From unanchored `w` | From `s` | From Oligodendrocyte |
+|---|---|---|---|---|
+| union `a` | 167,842 | 71.7% | 27.1% | 1.1% |
+| 79b `z` | 130,750 | 90.1% | 7.0% | 2.9% |
+
+So `w` already existed in the unanchored fit, and was large there. 67% of 79b's Oligodendrocyte
+pinned cells (ranked by cosine to the Oligodendrocyte reference) were `w` cells.
+
+The working hypothesis is that `w` is the cohort's oligodendrocytes, which no fit calls by name.
+On this reading the 2,130 earned cells were the fringe the named profile held. 80c tests it.
+
+**The two oligodendrocyte copies differ mostly by atlas (panel_separability.py, 2026-12-15).**
+Mona_oligodendrocyte vs Allen_Oligodendrocyte:
+
+| Genes that separate them | Count |
+|---|---|
+| in the full transcriptome | 1,237 |
+| on the panel | 507 |
+| detected here | 260 |
+
+Of the 260:
+- 158 (61%) go the same way, by at least 2x, as the Mona-vs-Allen offset across all 32
+  non-oligodendrocyte types (r = 0.62).
+- 132 also separate the two OPC copies; 127 of those go the same way.
+
+The canonical genes agree within about 2x:
+
+| Gene | Mona (CPM) | Allen (CPM) |
+|---|---|---|
+| MBP | 3,908 | 4,414 |
+| MOG | 672 | 675 |
+| ST18 | 4,601 | 4,688 |
+| TF | 1,590 | 1,530 |
+| PLP1 | 2,529 | 5,612 |
+
+So most of the 260 measures the atlases, not the cells. The merge was decided on the counts test
+(10 of a 400-count cell's expected counts sit on genes that differ by 2x or more), and it stands.
+
+The atlas offset is real, though, and InSituType corrects it with ONE factor per gene pooled
+across all three atlases. Whether that pooled factor is a compromise is section 4 of 80c.
+
+**80c — compare the fits' profiles.** Reads the full fit .rds files.
+
+1. Decomposes each fit's rescale into a per-gene and a per-type term.
+2. Shows how the Oligodendrocyte profile moved on its own top genes.
+3. Scores every de novo cluster against the reference and the Oligodendrocyte marker programme.
+4. Reports which cluster each pinned cell would pick on likelihood alone.
+5. With COUNTS_KEY: re-estimates the per-gene correction separately within each atlas's types,
+   and tests that against random groupings of the same types.
+
+```bash
+cd ~/cosmx-utilities-retina && git pull && REFERENCE_BASENAME=retina_refit_panel.csv FITS="unanchored=stage4_refit/insitutype_result.rds|79b=stage4_refit_anchored/insitutype_result.rds|union=stage4_refit_union/insitutype_result.rds" COUNTS_KEY=stage4_refit/insitutype_input.h5 sbatch pipeline/slurm/80c_compare_fit_profiles.sh
+```
+
+80b now traces a de novo letter from fit A only, so `FOCUS=w` gives the Region of the
+unanchored fit's `w` without showing the other fit's unrelated `w` beside it.
+
 Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
 and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
 gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
