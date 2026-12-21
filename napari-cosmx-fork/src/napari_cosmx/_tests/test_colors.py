@@ -7,7 +7,7 @@ import io
 import numpy as np
 import pandas as pd
 
-from napari_cosmx._colors import categorical_color_map, colorable_columns
+from napari_cosmx._colors import categorical_color_map, colorable_columns, drop_color_columns
 
 
 def _multi_col_df():
@@ -108,3 +108,19 @@ def test_blank_annotation_values_do_not_break_sorting():
     # What the widget does now.
     assert sorted(pd.unique(values.dropna())) == [
         "Astrocyte.B", "Endothelial", "Microglia.A"]
+
+
+def test_drop_color_columns_keeps_values_and_drops_hex():
+    df = _multi_col_df()
+    hover = drop_color_columns(df)
+    print("hover columns:", list(hover.columns))
+    assert list(hover.columns) == ["cell_ID", "fov", "celltype_norefit", "Region"]
+    assert hover["celltype_norefit"].tolist() == ["astrocyte", "microglia", "rod"]
+    assert "celltype_norefit_color" in df.columns, "the input must keep its colours"
+
+
+def test_drop_color_columns_drops_legacy_hex_color():
+    hover = drop_color_columns(_legacy_df())
+    print("hover columns:", list(hover.columns))
+    assert list(hover.columns) == ["cell_ID", "cell_type"]
+

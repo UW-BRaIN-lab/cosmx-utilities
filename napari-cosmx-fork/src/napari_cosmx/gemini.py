@@ -18,7 +18,7 @@ import vaex
 import dask.array as da
 import pickle
 from napari_cosmx.pairing import unpair, pair
-from napari_cosmx._colors import categorical_color_map
+from napari_cosmx._colors import categorical_color_map, drop_color_columns
 from napari_cosmx._dock_widget import GeminiQWidget
 from sklearn import preprocessing
 from skimage.draw import polygon, ellipse
@@ -741,9 +741,7 @@ class Gemini:
             self.cells_layer.opacity = 0.0
             self.cells_layer.visible = False
         if self.metadata is not None:
-            df = self.metadata.copy()
-            df['index'] = self.metadata.index
-            layer.features = pd.concat([pd.DataFrame.from_dict({'index': [0]}), df])
+            layer.features = self._hover_features()
         layer.name = layer_name
         layer.metadata['label_info'] = {
             'contour': 0,
@@ -1212,10 +1210,15 @@ class Gemini:
         df.set_index('UID', inplace=True)   
         self.metadata = df
         if self.cells_layer is not None:
-            # update features
-            df = self.metadata.copy()
-            df['index'] = self.metadata.index
-            self.cells_layer.features = pd.concat([pd.DataFrame.from_dict({'index': [0]}), df])
+            self.cells_layer.features = self._hover_features()
+
+    def _hover_features(self):
+        """The per-cell table napari prints in the status bar on hover: the
+        metadata minus its ``*_color`` columns, keyed by label value in
+        ``index``, with a leading row for the background label 0."""
+        df = drop_color_columns(self.metadata).copy()
+        df['index'] = self.metadata.index
+        return pd.concat([pd.DataFrame.from_dict({'index': [0]}), df])
     
     def export_omero(self, path=None):
         """Export image metadata including colormap and contrast limits for all available channels.
