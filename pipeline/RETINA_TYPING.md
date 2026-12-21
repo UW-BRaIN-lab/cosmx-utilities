@@ -1152,6 +1152,29 @@ cd ~/cosmx-utilities-retina && git pull && REFERENCE_BASENAME=retina_refit_panel
 80b now traces a de novo letter from fit A only, so `FOCUS=w` gives the Region of the
 unanchored fit's `w` without showing the other fit's unrelated `w` beside it.
 
+**87 — the three fits in Napari.** `reference/napari_passes_retina_panel36.csv` adds one
+column per fit to the live `_metadata.csv` of the 12 stitched slides: `panel36_unanchored`,
+`panel36_79b`, `panel36_union`. They are named for the 36-type panel rather than "refit"
+because the full metadata file also carries AtoMx's `celltype_refit`, which is InSituType's
+`refit=TRUE`, while all three of these fits are `refit=FALSE`. The colour is a hash of the label,
+so a de novo letter keeps its colour across columns even though letters are not comparable
+across fits. `a` in `panel36_union` and `a` in `denovo_split` are the same colour and different
+populations, while the likely-oligodendrocyte cluster is `w`, `z` and `a` in the three new
+columns, in three colours.
+
+The merge writes the raw hash colour. `celltypes-to-napari-metadata.py` lost the shared
+legibility rule in 7da26a5, and `z` comes out `#473F42` on Napari's black background. So the
+merged files go through `scripts/recolor-napari-metadata.py` on the Mac before upload. That
+re-colours every `*_color` column under the one rule, so a label keeps one colour in all of
+them, and it also lightens the near-black colours in the existing columns. The live files
+since 2026-11-06 hold `insitutree_75`, `insitutree_66`, `denovo_split` and `Region`
+(`.all-columns.bak` keeps the 13-column version). Back each one up as
+`_metadata.csv.pre-panel36.bak` before the upload, and do one slide first.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && git pull --ff-only && NAPARI_PASSES=napari_passes_retina_panel36.csv MERGE_INTO_DIR=$HOME/retina_napari_panel36_live NAPARI_OUT_DIR=$HOME/retina_napari_panel36_out sbatch pipeline/slurm/87_napari_metadata.sh
+```
+
 Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
 and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
 gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
