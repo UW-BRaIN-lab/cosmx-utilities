@@ -191,7 +191,8 @@ __marimo__/
 # LLM related files (shared Claude Code skills are committed)
 .claude/*
 !.claude/skills/
-CLAUDE.md
+!.claude/settings.json
+CLAUDE.local.md
 
 .DS_Store
 Thumbs.db

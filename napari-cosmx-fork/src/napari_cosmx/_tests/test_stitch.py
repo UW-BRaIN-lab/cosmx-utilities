@@ -7,6 +7,7 @@ from napari_cosmx.gemini import Gemini
 from napari_cosmx.pairing import pair
 import anndata as ad
 import json
+import os
 import numpy as np
 import pandas as pd
 import tifffile
@@ -15,6 +16,7 @@ import zarr
 from skimage import io
 from qtpy.QtWidgets import QGroupBox
 import pytest
+from assertpy import assert_that
 
 
 def _write_morphology_tiff(path, channels):
@@ -37,13 +39,17 @@ def _write_morphology_tiff_with_binning(path, channels, binning):
                else:
                     tif.write(channel)
 
+_LIVER_SOURCE = 'data/Liver-S2-source'
+
+
+@pytest.mark.skipif(not os.path.exists(_LIVER_SOURCE), reason='Liver-S2 source data not found')
 def test_stitch_images(make_napari_viewer, tmp_path):
     stitch_images(args_list=['-i', 'data/Liver-S2-source/CellStatsDir',
          '-f', 'data/Liver-S2-source/RunSummary',
          '-o', tmp_path.as_posix()])
     viewer = make_napari_viewer()
     gem = Gemini(tmp_path.as_posix(), viewer=viewer)
-    assert isinstance(gem, Gemini)
+    assert_that(gem).is_instance_of(Gemini)
 
 def test_stitch_images_3d_ingestion(make_napari_viewer, tmp_path):
      inputdir = tmp_path / 'CellStatsDir'
@@ -89,34 +95,34 @@ def test_stitch_images_3d_ingestion(make_napari_viewer, tmp_path):
      ])
 
      grp = zarr.open((tmp_path / 'images').as_posix(), mode='r')
-     assert grp.attrs['CosMx']['ndim'] == 3
-     assert grp.attrs['CosMx']['z_slices'] == [1, 2]
-     assert grp['labels']['0'].shape == (2, 4, 4)
-     assert grp['B']['0'].shape == (2, 4, 4)
+     assert_that(grp.attrs['CosMx']['ndim']).is_equal_to(3)
+     assert_that(grp.attrs['CosMx']['z_slices']).is_equal_to([1, 2])
+     assert_that(grp['labels']['0'].shape).is_equal_to((2, 4, 4))
+     assert_that(grp['Histone']['0'].shape).is_equal_to((2, 4, 4))
 
      viewer = make_napari_viewer()
      gem = Gemini(tmp_path.as_posix(), viewer=viewer)
-     assert gem.is_3d is True
-     assert 'global_z' in gem.targets.get_column_names()
-     assert gem.targets.global_z.evaluate().tolist() == [0, 1]
-     assert gem.fov_labels is not None
-     assert len(gem.fov_labels.data) == len(gem.z_slices) * len(gem.fov_offsets)
-     assert gem.fov_labels.data[0].shape[1] == 3
+     assert_that(gem.is_3d).is_true()
+     assert_that(gem.targets.get_column_names()).contains('global_z')
+     assert_that(gem.targets.global_z.evaluate().tolist()).is_equal_to([0, 1])
+     assert_that(gem.fov_labels).is_not_none()
+     assert_that(len(gem.fov_labels.data)).is_equal_to(len(gem.z_slices) * len(gem.fov_offsets))
+     assert_that(gem.fov_labels.data[0].shape[1]).is_equal_to(3)
      shape = viewer.add_shapes([
           np.array([[0, 0], [0, 3], [3, 3], [3, 0]])
      ], shape_type='polygon', name='ROI')
-     assert set(gem.cells_in_shape(shape, z_plane=1).tolist()) == {pair(1, 1)}
-     assert set(gem.cells_in_shape(shape, z_plane=2).tolist()) == {pair(1, 2)}
-     assert set(gem.cells_in_shape(shape, z_plane=(1, 2)).tolist()) == {pair(1, 1), pair(1, 2)}
-     assert set(gem.cells_in_shape(shape, z_plane='any').tolist()) == {pair(1, 1), pair(1, 2)}
+     assert_that(set(gem.cells_in_shape(shape, z_plane=1).tolist())).is_equal_to({pair(1, 1)})
+     assert_that(set(gem.cells_in_shape(shape, z_plane=2).tolist())).is_equal_to({pair(1, 2)})
+     assert_that(set(gem.cells_in_shape(shape, z_plane=(1, 2)).tolist())).is_equal_to({pair(1, 1), pair(1, 2)})
+     assert_that(set(gem.cells_in_shape(shape, z_plane='any').tolist())).is_equal_to({pair(1, 1), pair(1, 2)})
      all_points = gem.add_points(point_size=1, z_plane='any')
-     assert all_points.data.shape[0] == 2
+     assert_that(all_points.data.shape[0]).is_equal_to(2)
      z2_points = gem.add_points(point_size=1, z_plane=(2, 2))
-     assert z2_points.data.shape[0] == 1
+     assert_that(z2_points.data.shape[0]).is_equal_to(1)
      gene_a_points = gem.plot_transcripts('GeneA', color='white', point_size=1, z_plane='any')
-     assert gene_a_points.data.shape[0] == 1
+     assert_that(gene_a_points.data.shape[0]).is_equal_to(1)
      gene_b_z2_points = gem.plot_transcripts('GeneB', color='white', point_size=1, z_plane=(2, 2))
-     assert gene_b_z2_points.data.shape[0] == 1
+     assert_that(gene_b_z2_points.data.shape[0]).is_equal_to(1)
      viewer.dims.ndisplay = 2
      if hasattr(viewer.dims, 'set_current_step'):
           viewer.dims.set_current_step(0, 0)
@@ -124,34 +130,34 @@ def test_stitch_images_3d_ingestion(make_napari_viewer, tmp_path):
           viewer.dims.current_step = (0, 0, 0)
      default_points_2d = gem.add_points(point_size=1)
      # 3D data defaults to all z-slices regardless of display mode
-     assert default_points_2d.data.shape[0] == 2
+     assert_that(default_points_2d.data.shape[0]).is_equal_to(2)
      viewer.dims.ndisplay = 3
      default_points_3d = gem.add_points(point_size=1)
-     assert default_points_3d.data.shape[0] == 2
-     z1_layer = gem.add_channel('B', z_plane=1)
-     z2_layer = gem.add_channel('B', z_plane=2)
-     assert z1_layer.name == 'B [z=1]'
-     assert z2_layer.name == 'B [z=2]'
+     assert_that(default_points_3d.data.shape[0]).is_equal_to(2)
+     z1_layer = gem.add_channel('Histone', z_plane=1)
+     z2_layer = gem.add_channel('Histone', z_plane=2)
+     assert_that(z1_layer.name).is_equal_to('Histone [z=1]')
+     assert_that(z2_layer.name).is_equal_to('Histone [z=2]')
      z1_data = z1_layer.data[0] if isinstance(z1_layer.data, list) else z1_layer.data
      z2_data = z2_layer.data[0] if isinstance(z2_layer.data, list) else z2_layer.data
-     assert z1_data.shape == (4, 4)
-     assert z2_data.shape == (4, 4)
+     assert_that(z1_data.shape).is_equal_to((4, 4))
+     assert_that(z2_data.shape).is_equal_to((4, 4))
      z1_labels = gem.add_cell_labels(z_plane=1)
      z2_labels = gem.add_cell_labels(z_plane=2)
      z1_seg = gem.add_segmentation(z_plane=1)
-     assert z1_labels.name == 'Metadata [z=1]'
-     assert z2_labels.name == 'Metadata [z=2]'
-     assert z1_seg.name == 'Segmentation [z=1]'
+     assert_that(z1_labels.name).is_equal_to('Metadata [z=1]')
+     assert_that(z2_labels.name).is_equal_to('Metadata [z=2]')
+     assert_that(z1_seg.name).is_equal_to('Segmentation [z=1]')
      z1_labels_data = z1_labels.data[0] if isinstance(z1_labels.data, list) else z1_labels.data
      z1_seg_data = z1_seg.data[0] if isinstance(z1_seg.data, list) else z1_seg.data
-     assert z1_labels_data.shape == (4, 4)
-     assert z1_seg_data.shape == (4, 4)
+     assert_that(z1_labels_data.shape).is_equal_to((4, 4))
+     assert_that(z1_seg_data.shape).is_equal_to((4, 4))
      gem.color_cells('all', color='white', labels_layer='Metadata [z=1]')
-     assert len(gem.color_cells_layer.scale) == 2
-     assert gem.color_cells_layer.name == 'Cells [z=1]'
+     assert_that(len(gem.color_cells_layer.scale)).is_equal_to(2)
+     assert_that(gem.color_cells_layer.name).is_equal_to('Cells [z=1]')
      gem.color_cells('all', color='white')
-     assert len(gem.color_cells_layer.scale) == 3
-     assert gem.color_cells_layer.name == 'Cells'
+     assert_that(len(gem.color_cells_layer.scale)).is_equal_to(3)
+     assert_that(gem.color_cells_layer.name).is_equal_to('Cells')
 
 def test_gemini_multiomics_capabilities(make_napari_viewer, tmp_path):
      inputdir = tmp_path / 'CellStatsDir'
@@ -201,21 +207,21 @@ def test_gemini_multiomics_capabilities(make_napari_viewer, tmp_path):
      viewer = make_napari_viewer()
      gem = Gemini(tmp_path.as_posix(), viewer=viewer)
 
-     assert gem.has_rna is True
-     assert gem.has_protein is True
-     assert gem.is_multiomics is True
-     assert gem.modalities == ('rna', 'protein')
-     assert gem.genes == ['GeneA']
-     assert gem.proteins == ['CD3']
+     assert_that(gem.has_rna).is_true()
+     assert_that(gem.has_protein).is_true()
+     assert_that(gem.is_multiomics).is_true()
+     assert_that(gem.modalities).is_equal_to(('rna', 'protein'))
+     assert_that(gem.genes).is_equal_to(['GeneA'])
+     assert_that(gem.proteins).is_equal_to(['CD3'])
      rna_layer = gem.plot_transcripts('GeneA', color='white', point_size=1)
-     assert rna_layer.data.shape[1] == 2
+     assert_that(rna_layer.data.shape[1]).is_equal_to(2)
      protein_layer = gem.add_protein('CD3')
-     assert protein_layer.data[0].shape == (4, 4)
+     assert_that(protein_layer.data[0].shape).is_equal_to((4, 4))
      widget = GeminiQWidget(viewer, gem)
      titles = {group_box.title() for group_box in widget.findChildren(QGroupBox)}
-     assert 'Dataset' in titles
-     assert 'RNA Transcripts' in titles
-     assert 'Protein Expression' in titles
+     assert_that(titles).contains('Dataset')
+     assert_that(titles).contains('RNA Transcripts')
+     assert_that(titles).contains('Protein Expression')
 
 def test_stitch_images_3d_input_2d_output_single_z(tmp_path):
      inputdir = tmp_path / 'CellStatsDir'
@@ -249,10 +255,10 @@ def test_stitch_images_3d_input_2d_output_single_z(tmp_path):
      ])
 
      grp = zarr.open((outdir / 'images').as_posix(), mode='r')
-     assert grp.attrs['CosMx']['input_ndim'] == 3
-     assert grp.attrs['CosMx']['ndim'] == 2
-     assert grp.attrs['CosMx']['z_slices'] == [2]
-     assert grp['labels']['0'].shape == (4, 4)
+     assert_that(grp.attrs['CosMx']['input_ndim']).is_equal_to(3)
+     assert_that(grp.attrs['CosMx']['ndim']).is_equal_to(2)
+     assert_that(grp.attrs['CosMx']['z_slices']).is_equal_to([2])
+     assert_that(grp['labels']['0'].shape).is_equal_to((4, 4))
 
 def test_stitch_images_3d_noncontiguous_z_mapping(make_napari_viewer, tmp_path):
      inputdir = tmp_path / 'CellStatsDir'
@@ -303,13 +309,13 @@ def test_stitch_images_3d_noncontiguous_z_mapping(make_napari_viewer, tmp_path):
 
      viewer = make_napari_viewer()
      gem = Gemini(tmp_path.as_posix(), viewer=viewer)
-     assert gem.z_slices == [1, 3, 4]
-     assert gem.z_plane_mapping() == {0: 1, 1: 3, 2: 4}
-     assert gem.z_plane_to_index(3) == 1
+     assert_that(gem.z_slices).is_equal_to([1, 3, 4])
+     assert_that(gem.z_plane_mapping()).is_equal_to({0: 1, 1: 3, 2: 4})
+     assert_that(gem.z_plane_to_index(3)).is_equal_to(1)
      shape = viewer.add_shapes([
           np.array([[0, 0], [0, 3], [3, 3], [3, 0]])
      ], shape_type='polygon', name='ROI-noncontig')
-     assert set(gem.cells_in_shape(shape, z_plane=(1, 4)).tolist()) == {pair(1, 1), pair(1, 3), pair(1, 4)}
+     assert_that(set(gem.cells_in_shape(shape, z_plane=(1, 4)).tolist())).is_equal_to({pair(1, 1), pair(1, 3), pair(1, 4)})
      with pytest.raises(ValueError):
           gem.cells_in_shape(shape, z_plane=(2, 2))
 
@@ -343,14 +349,14 @@ def test_stitch_images_3d_binned_morphology_metadata_detection(tmp_path):
      ])
 
      grp = zarr.open((tmp_path / 'images').as_posix(), mode='r')
-     assert grp['labels']['0'].shape == (2, 4, 4)
-     assert grp['B']['0'].shape == (2, 4, 4)
+     assert_that(grp['labels']['0'].shape).is_equal_to((2, 4, 4))
+     assert_that(grp['Histone']['0'].shape).is_equal_to((2, 4, 4))
      # nearest-neighbor upscale preserves 2x2 blocks from binned source
-     b_z1 = grp['B']['0'][0]
-     assert b_z1[0, 0] == 10
-     assert b_z1[0, 1] == 10
-     assert b_z1[1, 0] == 10
-     assert b_z1[2, 2] == 13
+     b_z1 = grp['Histone']['0'][0]
+     assert_that(b_z1[0, 0]).is_equal_to(10)
+     assert_that(b_z1[0, 1]).is_equal_to(10)
+     assert_that(b_z1[1, 0]).is_equal_to(10)
+     assert_that(b_z1[2, 2]).is_equal_to(13)
 
 
 def test_stitch_images_3d_binned_morphology_shape_fallback(tmp_path):
@@ -379,11 +385,11 @@ def test_stitch_images_3d_binned_morphology_shape_fallback(tmp_path):
      ])
 
      grp = zarr.open((outdir / 'images').as_posix(), mode='r')
-     assert grp['B']['0'].shape == (1, 4, 4)
-     b = grp['B']['0'][0]
-     assert b[0, 0] == 7
-     assert b[1, 1] == 7
-     assert b[3, 3] == 10
+     assert_that(grp['Histone']['0'].shape).is_equal_to((4, 4))
+     plane = grp['Histone']['0'][:]
+     assert_that(plane[0, 0]).is_equal_to(7)
+     assert_that(plane[1, 1]).is_equal_to(7)
+     assert_that(plane[3, 3]).is_equal_to(10)
 
 def test_create_anndata_3d_metadata(tmp_path):
      obs_path = tmp_path / 'obs.csv'
@@ -403,9 +409,9 @@ def test_create_anndata_3d_metadata(tmp_path):
      ])
 
      adata = ad.read_h5ad((outdir / 'adata.h5ad').as_posix())
-     assert adata.obsm['spatial'].shape == (2, 3)
-     assert adata.uns['CosMx']['ndim'] == 3
-     assert adata.uns['CosMx']['z_step_um'] == 0.8
+     assert_that(adata.obsm['spatial'].shape).is_equal_to((2, 3))
+     assert_that(adata.uns['CosMx']['ndim']).is_equal_to(3)
+     assert_that(adata.uns['CosMx']['z_step_um']).is_equal_to(0.8)
 
 def test_stitch_composite_2d_defaults(tmp_path):
      inputdir = tmp_path / 'CellStatsDir'
@@ -439,7 +445,7 @@ def test_stitch_composite_2d_defaults(tmp_path):
      stitch_composite(args_list=['-i', inputdir.as_posix(), '-o', outdir.as_posix()])
 
      out = zarr.open((outdir / 'images').as_posix(), mode='r')
-     assert out['composite']['0'].shape == (4, 4, 3)
+     assert_that(out['composite']['0'].shape).is_equal_to((4, 4, 3))
 
 def test_stitch_composite_3d_default_z_step(tmp_path):
      inputdir = tmp_path / 'CellStatsDir'
@@ -488,6 +494,6 @@ def test_stitch_composite_3d_default_z_step(tmp_path):
      stitch_composite(args_list=['-i', inputdir.as_posix(), '-o', outdir.as_posix()])
 
      out = zarr.open((outdir / 'images').as_posix(), mode='r')
-     assert out['composite']['0'].shape == (2, 4, 4, 3)
+     assert_that(out['composite']['0'].shape).is_equal_to((2, 4, 4, 3))
      multiscales = out['composite'].attrs['multiscales'][0]['datasets']
-     assert multiscales[0]['coordinateTransformations'][0]['scale'][0] == DEFAULT_Z_STEP_UM
+     assert_that(multiscales[0]['coordinateTransformations'][0]['scale'][0]).is_equal_to(DEFAULT_Z_STEP_UM)

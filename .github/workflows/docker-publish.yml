@@ -8,11 +8,17 @@ on:
       - 'v*'
   release:
     types: [published]
+  pull_request:
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
+# Layer cache (GitHub Actions cache, one scope per image). Only a push to main writes it,
+# from build_and_test; everything else reads it. Pull requests reading main's cache get
+# every layer their change leaves alone, and they don't write copies of these multi-GB
+# layers of their own, which pushed the repo past its 10 GB cache limit and evicted main's.
+# push_to_registry rebuilds what build_and_test just cached, so it has nothing to add.
 jobs:
   build_and_test:
     name: Build and smoke-test Docker images
@@ -35,7 +41,7 @@ jobs:
           load: true
           tags: cosmx-utilities:headless-test
           cache-from: type=gha,scope=headless
-          cache-to: type=gha,mode=max,scope=headless
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=headless' || '' }}
 
       - name: Build GUI image
         uses: docker/build-push-action@v7
@@ -46,7 +52,7 @@ jobs:
           load: true
           tags: cosmx-utilities:gui-test
           cache-from: type=gha,scope=gui
-          cache-to: type=gha,mode=max,scope=gui
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=gui' || '' }}
 
       - name: Run smoke tests
         run: ./util/smoke-test.sh
@@ -55,6 +61,7 @@ jobs:
     name: Push Docker images to GHCR
     runs-on: ubuntu-latest
     needs: build_and_test
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       packages: write
@@ -85,7 +92,6 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
-            type=ref,event=pr
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
@@ -102,7 +108,6 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:headless-${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=headless
-          cache-to: type=gha,mode=max,scope=headless
 
       - name: Build and push GUI image
         uses: docker/build-push-action@v7
@@ -115,4 +120,3 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:gui-${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=gui
-          cache-to: type=gha,mode=max,scope=gui
