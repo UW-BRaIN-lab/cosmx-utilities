@@ -28,7 +28,7 @@ _spec = importlib.util.spec_from_file_location("merge_reference_types", SCRIPT)
 mrt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mrt)
 
-EXPECTED_AFTER_REFIT = 36
+EXPECTED_AFTER_REFIT = 34
 RULED_OUT = ("Mona_T cell", "Mona_B cell", "Mona_natural killer cell",
              "Allen_Hippocampal CA1-3", "Allen_Medium spiny neuron",
              "Allen_Eccentric medium spiny neuron")
@@ -62,7 +62,9 @@ def test_the_spec_covers_the_reference_exactly():
           f"{int((spec['status'] == 'decided').sum())} decided")
 
 
-# The retinal collapse exactly as the retina specialist approved it, 2026-11-25.
+# The retinal collapse exactly as the retina specialist approved it, 2026-11-25. This is a
+# HISTORICAL RECORD, not the current state: the spec has since departed from it in exactly
+# one place (GANGLION_OVERRIDE below). Keep both, so the departure can never go silent.
 RETINA_COLLAPSE = {
     "Cone photoreceptor": 2, "Midget bipolar cell": 2, "Cone bipolar cell": 10,
     "Amacrine cell": 4, "Horizontal cell": 2, "Midget ganglion cell": 2,
@@ -70,25 +72,56 @@ RETINA_COLLAPSE = {
 }
 RETINA_KEPT = {"HRCA_retinal rod cell", "HRCA_rod bipolar cell", "HRCA_retinal ganglion cell"}
 
+# Our one override of her ruling, on evidence she did not have. Stage 77 on the refit
+# measured Midget ganglion taking 1,731 of the trio's pinned cells while HRCA_retinal
+# ganglion and Parasol took ZERO and still claimed 64 and 44 cells -- calls made on
+# profiles that were never calibrated. She kept the three apart; the fit never did.
+GANGLION_OVERRIDE = {
+    "HRCA_OFF midget ganglion cell", "HRCA_ON midget ganglion cell",
+    "HRCA_OFF parasol ganglion cell", "HRCA_ON parasol ganglion cell",
+    "HRCA_retinal ganglion cell",
+}
+GANGLION_GROUP = "Retinal ganglion cell"
+
 
 def test_the_retinal_collapse_is_what_she_approved():
     """Her answer cannot be re-derived from data, and the collapse is irreversible."""
     spec = pd.read_csv(SPEC).fillna("")
     # By WHO decided, not by prefix: HRCA_astrocyte, HRCA_Mueller cell and the RPE are
-    # HRCA types too, but 79 settled those on tissue rather than on granularity.
+    # HRCA types too, but 79 settled those on tissue rather than on granularity. Every row
+    # she ruled on still names her, including the one we overrode -- that is the audit trail.
     hers = spec[spec["decided_by"].str.startswith("Kathryn Pepple")]
     assert len(hers) == 27, len(hers)
     assert hers["source_type"].str.startswith("HRCA_").all(), "she ruled on retina only"
-
-    merged = hers[hers["action"] == "merge"]
-    sizes = merged.groupby("merged_name").size().to_dict()
-    assert sizes == RETINA_COLLAPSE, sizes
-    kept = set(hers.loc[hers["action"] == "keep", "source_type"])
-    assert kept == RETINA_KEPT, kept
     assert (hers["status"] == "decided").all(), "every retinal row is decided now"
     assert spec[spec["decided_by"].str.startswith("Kathryn Pepple")
                 & (spec["status"] == "pending")].empty, "nothing still waits on her"
-    print(f"  27 retinal types -> {len(RETINA_COLLAPSE) + len(RETINA_KEPT)}, as approved")
+
+    untouched = hers[~hers["source_type"].isin(GANGLION_OVERRIDE)]
+    sizes = untouched[untouched["action"] == "merge"].groupby("merged_name").size().to_dict()
+    expected = {k: v for k, v in RETINA_COLLAPSE.items()
+                if k not in ("Midget ganglion cell", "Parasol ganglion cell")}
+    assert sizes == expected, sizes
+    kept = set(untouched.loc[untouched["action"] == "keep", "source_type"])
+    assert kept == RETINA_KEPT - GANGLION_OVERRIDE, kept
+    print(f"  {len(untouched)} of her 27 rows stand exactly as approved")
+
+
+def test_the_one_override_of_her_ruling_is_the_ganglion_group():
+    """We went past her on the ganglion types. Make that loud, not incidental."""
+    spec = pd.read_csv(SPEC).fillna("")
+    rows = spec[spec["source_type"].isin(GANGLION_OVERRIDE)]
+    assert len(rows) == len(GANGLION_OVERRIDE), rows["source_type"].tolist()
+    assert (rows["action"] == "merge").all(), "the override merges all five"
+    assert set(rows["merged_name"]) == {GANGLION_GROUP}, set(rows["merged_name"])
+    assert rows["decided_by"].str.contains("Kathryn Pepple").all(), \
+        "her name stays on rows she ruled on, even where we overrode her"
+    assert rows["note"].str.contains("1731|OVERRID", regex=True).all(), \
+        "every overridden row carries the measurement that justified it"
+    # She kept HRCA_retinal ganglion cell; we did not. That single reversal is the override.
+    reversed_ = rows[rows["source_type"] == "HRCA_retinal ganglion cell"]
+    assert "OVERRIDDEN" in reversed_["decided_by"].iloc[0], reversed_["decided_by"].iloc[0]
+    print(f"  5 ganglion types -> '{GANGLION_GROUP}', her keep reversed and recorded")
 
 
 def test_what_remains_pending_is_ours_alone():
@@ -107,11 +140,14 @@ def test_applying_it_gives_the_type_list_we_claim():
         after = pd.read_csv(out, index_col=0)
         assert after.shape[1] == EXPECTED_AFTER_REFIT, after.shape
         assert "Excitatory neuron" in after.columns
-        for gone in (*RULED_OUT, "HRCA_microglial cell", "Mona_fibroblast",
+        for gone in (*RULED_OUT, "Mona_fibroblast",
                      "Allen_Upper-layer intratelencephalic"):
             assert gone not in after.columns, gone
         for kept in ("HRCA_astrocyte", "Allen_Astrocyte", "Mona_astrocyte",
-                     "HRCA_retinal pigment epithelial cell", "Allen_Microglia"):
+                     "HRCA_retinal pigment epithelial cell", "Allen_Microglia",
+                     # Restored 2026-12-13: dropping it cost 2,097 microglia calls that
+                     # Allen_Microglia did not absorb. See the spec row for the measurement.
+                     "HRCA_microglial cell"):
             assert kept in after.columns, kept
         before = pd.read_csv(REFERENCE, index_col=0)
         assert after.index.equals(before.index), "merging must not touch the gene index"
@@ -168,6 +204,7 @@ def test_keep_is_inert_and_completeness_is_enforced():
 if __name__ == "__main__":
     for test in (test_the_spec_covers_the_reference_exactly,
                  test_the_retinal_collapse_is_what_she_approved,
+                 test_the_one_override_of_her_ruling_is_the_ganglion_group,
                  test_what_remains_pending_is_ours_alone,
                  test_applying_it_gives_the_type_list_we_claim,
                  test_keep_is_inert_and_completeness_is_enforced):
