@@ -4,8 +4,9 @@
 Runs the REAL script on a tiny synthetic slide: a stitched `_metadata.csv` carrying the stitcher's placeholder
 `cell_type` ("Unassigned") and `hex_color`, a flat-file metadata gz to join through, and a label h5 built by the real
 labels-csv-to-typing-h5.py. Pins: both placeholders are dropped, rows and order are untouched, our column arrives
-with its `_color`, an untyped cell stays blank, the join key can never be dropped, and WITHOUT the flag the old
-behaviour (placeholders kept) is unchanged.
+with its `_color`, an untyped cell stays blank, the join key can never be dropped (checked before any data is read),
+re-running on an already-cleaned file only notes the absent columns, and WITHOUT the flag the old behaviour
+(placeholders kept) is unchanged.
 
 Run:  uv run --with pandas --with numpy --with h5py --with duckdb python scripts/tests/test_celltypes_to_napari_metadata_drop.py
 """
@@ -77,8 +78,38 @@ def test_the_join_key_cannot_be_dropped():
         assert run.returncode != 0 and "join key" in run.stderr
 
 
+def test_the_join_key_guard_fires_before_any_data_is_read():
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        run = subprocess.run(
+            [sys.executable, str(SCRIPTS / "celltypes-to-napari-metadata.py"), "--typing-h5", str(tmp / "absent.h5"),
+             "--flatfiles", str(tmp), "--out-dir", str(tmp / "out"), "--drop-columns", "hex_color, cell_ID"],
+            capture_output=True, text=True)
+        print(run.stderr[-200:])
+        assert run.returncode != 0 and "join key" in run.stderr
+        assert not (tmp / "out").exists()                                             # nothing written either
+
+
+def test_dropping_a_column_that_is_already_gone_is_a_note_not_an_error():
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d); paths = _setup(tmp)
+        first, run = _run(tmp, paths, "--drop-columns", "cell_type,hex_color")
+        assert run.returncode == 0, run.stderr
+        cleaned = tmp / "cleaned"; first.rename(cleaned)
+        pd.read_csv(cleaned / f"{SLIDE}_metadata.csv", dtype=str).drop(columns=["Donor", "Donor_color"]).to_csv(
+            cleaned / f"{SLIDE}_metadata.csv", index=False)                           # a cleaned stitch, re-run
+        out, run = _run(tmp, {**paths, "stitched": cleaned}, "--drop-columns", "cell_type,hex_color")
+        print(run.stderr[-300:])
+        assert run.returncode == 0 and "no column(s)" in run.stderr
+        got = pd.read_csv(out / f"{SLIDE}_metadata.csv", dtype=str, keep_default_na=False)
+        assert list(got.columns) == ["cell_ID", "Donor", "Donor_color"]
+        assert got["cell_ID"].tolist() == ["c_3_1_1", "c_3_1_2", "c_3_2_1"]
+
+
 if __name__ == "__main__":
     test_placeholders_are_dropped_and_the_new_column_arrives()
     test_without_the_flag_the_placeholders_are_kept()
     test_the_join_key_cannot_be_dropped()
+    test_the_join_key_guard_fires_before_any_data_is_read()
+    test_dropping_a_column_that_is_already_gone_is_a_note_not_an_error()
     print("OK")

@@ -29,7 +29,9 @@ Reads:
 Writes one `<slide>_metadata.csv` per slide with `cell_id`, the cell-type column, and its
 posterior, ready to drop next to the Napari slide directory. With `--merge-into` it instead
 adds those columns to an existing Napari metadata file, so one slide can carry AtoMx's
-cell-typing column and ours side by side and be toggled between them.
+cell-typing column and ours side by side and be toggled between them. `--drop-columns`
+removes columns from that existing file first, e.g. the placeholder `cell_type`/`hex_color`
+a stitch without AtoMx typing writes; rows and their order are untouched either way.
 
 Usage:
     uv run python scripts/celltypes-to-napari-metadata.py \\
@@ -62,6 +64,10 @@ DENOVO_RE = re.compile(r"^[a-z]{1,2}$")
 # column must be paired with a `<name>_color` or the layer renders uncoloured.
 CELL_ID_COLUMN = "cell_ID"
 COLOR_SUFFIX = "_color"
+
+
+def comma_list(text: str) -> list[str]:
+    return [c.strip() for c in text.split(",") if c.strip()]
 
 
 def parse_args() -> argparse.Namespace:
@@ -100,6 +106,13 @@ def parse_args() -> argparse.Namespace:
                         "joined by cell index. Needed because the Napari join key "
                         "(flatfile_cell_id) lives in the stage-3a combined AnnData while "
                         "obs['leiden'] lives in the stage-3c clustered one.")
+    p.add_argument("--drop-columns", type=comma_list, default=[],
+                   help="Comma-separated columns to remove from the existing file before merging "
+                        "(needs --merge-into). For the placeholder a stitch without AtoMx typing "
+                        "writes: `cell_type` (every cell 'Unassigned') and `hex_color`. Drop BOTH: "
+                        "napari-cosmx falls back to `hex_color` for any column lacking its own "
+                        "`<name>_color`, so a surviving one-value `hex_color` paints such a column "
+                        "a single colour.")
     p.add_argument("--merge-into", type=Path,
                    help="Directory of existing <slide>_metadata.csv to add our column(s) "
                         "to, rather than writing a fresh file. Keeps every existing column "
@@ -170,6 +183,11 @@ def write_slide(args, slide_id: str, out: pd.DataFrame) -> int:
         return len(out)
 
     existing = pd.read_csv(existing_path, dtype=str)
+    absent = [c for c in args.drop_columns if c not in existing.columns]
+    if absent:
+        # Not fatal: re-running on a file that was already cleaned should still work.
+        print(f"    note: {existing_path.name} has no column(s) {absent} to drop", file=sys.stderr)
+    existing = existing.drop(columns=[c for c in args.drop_columns if c in existing.columns])
     if CELL_ID_COLUMN not in existing.columns:
         print(f"ERROR: {existing_path} has no '{CELL_ID_COLUMN}' column to join on; "
               f"columns are {list(existing.columns)}", file=sys.stderr)
@@ -304,6 +322,11 @@ def write_from_obs(args, typed: pd.DataFrame) -> None:
 
 def main() -> None:
     args = parse_args()
+    # Checked before any data is read: the per-slide merge would only reach it after loading
+    # the typing, and never at all without --merge-into.
+    if CELL_ID_COLUMN in args.drop_columns:
+        print(f"ERROR: --drop-columns cannot remove the join key '{CELL_ID_COLUMN}'.", file=sys.stderr)
+        sys.exit(1)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     typed = load_typing(args.typing_h5)
