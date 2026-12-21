@@ -1149,6 +1149,49 @@ across all three atlases. Whether that pooled factor is a compromise is section 
 cd ~/cosmx-utilities-retina && git pull && REFERENCE_BASENAME=retina_refit_panel.csv FITS="unanchored=stage4_refit/insitutype_result.rds|79b=stage4_refit_anchored/insitutype_result.rds|union=stage4_refit_union/insitutype_result.rds" COUNTS_KEY=stage4_refit/insitutype_input.h5 sbatch pipeline/slurm/80c_compare_fit_profiles.sh
 ```
 
+**Result (2026-12-21, job 44486738): the oligodendrocytes are lost to a frozen profile, not
+to the atlas mix.**
+
+- **`w` is the oligodendrocytes.** These are unanchored `w`, 79b `z` and union `a` (122,730 /
+  130,750 / 167,842 cells). Each has Oligodendrocyte as its best reference match and Committed
+  OPC second. Their cosine to that fit's own fitted Oligodendrocyte profile is 0.945 / 0.968 /
+  0.945, and they carry 72-88% of its 20-gene marker programme.
+- **For most types a de novo cluster beats a frozen profile.** With `refit=FALSE` the named
+  profile is fixed, while a de novo cluster is fitted to the cells, so it becomes a data-fitted
+  copy of the named type and wins on likelihood. Of InSituType's own pinned cells, only 22.0%
+  (unanchored), 33.0% (79b) and 22.8% (union) have their pinned type as likelihood argmax.
+  - Oligodendrocyte: 1,444 of 2,000 prefer `w` (unanchored), 464 of 500 prefer `z` (79b),
+    1,900 of 2,000 prefer `a` (union).
+  - Excitatory neuron: 0 of 2,000 hold (they go to `e`). Midget ganglion: 34 of 1,731 hold
+    (`o`). Müller: 0 of 184 hold (`x`).
+  - Types that hold: rods 98%, RPE 96%, horizontal 96%, VSMC 89%, Allen pericyte 88%.
+
+  The pinned-label overwrite hides all of this, which is why earned is the only honest count.
+- **The per-atlas correction is real but small.** One correction per gene per atlas removes
+  18.4% of what the pooled correction leaves. Random three-way groupings of the same types
+  remove 12.9% (95th percentile 14.8%, p = 0.005), and the atlas pairs disagree by ≥2× on
+  16-27% of genes. Most of what is left over is type-by-type mismatch, which no per-gene
+  correction fixes. Atlas is also confounded with tissue (Mona = eye and optic nerve,
+  HRCA = retina, Allen = brain). And the pooled correction barely depends on which cells are
+  pinned: r = 0.992 between fits whose pins differ entirely, with 26-31 genes moved ≥2×.
+- Section 1's "not a pure gene × type rescale" (R² 0.84-0.85, residual sd 1.4 log2) is
+  unexplained. Near-zero reference entries could produce it; unchecked.
+
+**Next: `refit=TRUE` on the union pins.** It rebuilds each named profile from its pinned
+cells, which is per type, where the mismatch is. Why the union pins rather than 79b's:
+- they cover all 36 types;
+- they keep InSituType's own pins for the 20 native types;
+- 79b's Committed OPC pins prefer RPE (169 of 500).
+
+Attractor watch: some union pins prefer `h`, a low-count cluster (profile sum 80, like
+unanchored's sink `s` at 76). That is 382 of 494 for Mona_pigmented epithelial, 154/500 for
+Mona_Schwann, 128/163 for Mona_pericyte and 105/130 for Allen_Fibroblast. A type rebuilt from
+those cells could become a sink.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_refittrue INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors.csv N_CLUSTS=27 REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
 80b now traces a de novo letter from fit A only, so `FOCUS=w` gives the Region of the
 unanchored fit's `w` without showing the other fit's unrelated `w` beside it.
 
