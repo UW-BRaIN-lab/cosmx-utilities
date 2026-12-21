@@ -12,6 +12,22 @@ spec = importlib.util.spec_from_file_location("napari_colors", SCRIPTS / "napari
 nc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nc)
 
+RAW_HASH_SQL = "abs(hash("
+# Scripts that write `<name>_color` columns into Napari metadata. All of them must take the colour from
+# napari_colors.py: two later merges (7da26a5, 3ccec41) re-inlined the raw hash in three of these, which
+# silently switched the legibility rule off for every column written after 2026-11-05.
+NAPARI_WRITERS = (
+    "celltypes-to-napari-metadata.py",
+    "generate-slide-metadata.py",
+    "add-annotations-to-napari-metadata.py",
+    "add-seaad-marker-columns-to-napari-metadata.py",
+    "rename-napari-label.py",
+    "napari-label-colors.py",
+    "validate-napari-label-columns.py",
+)
+# Colours a figure on a white page, not a Napari layer on black, so the black-background rule does not apply.
+NOT_NAPARI_HASH_USERS = ("cell-type-sankey.py",)
+SHARED_IMPORT = "from napari_colors import deterministic_color"
 PREVIOUSLY_INVISIBLE = "#0A0404"      # Excitatory_L4_5_IT_like, as Maddie saw it
 DARK_BLUE = "#190B93"                 # Inhibitory neuron C
 ALREADY_VISIBLE = "#F5C242"
@@ -71,3 +87,26 @@ def test_deterministic_color_is_the_legible_hash_and_stable():
     assert nc.deterministic_color(label) == nc.legible_color(raw) != raw
     assert nc.deterministic_color(label) == nc.deterministic_color(label)
     assert nc.deterministic_color("Microglia A") != nc.deterministic_color("Microglia B")
+
+
+def test_hash_color_is_unchanged_by_the_duckdb_fetch_api():
+    """duckdb 2.x relations have no fetchone(); the hash, and so every uploaded colour, must not move."""
+    import duckdb
+    print("duckdb", duckdb.__version__)
+    assert nc.hash_color("denovo_astrocyte_1") == "#D907A8"   # the value 3ccec41 verified before and after
+    assert nc.hash_color("z") == "#473F42"                     # the retina 79b de novo cluster, 2.06:1 on black
+    assert nc.contrast_against_black(nc.deterministic_color("z")) >= nc.MIN_CONTRAST_AGAINST_BLACK
+
+
+def test_only_the_shared_module_computes_a_hash_colour():
+    offenders = sorted(p.name for p in SCRIPTS.glob("*.py")
+                       if p.name != "napari_colors.py" and p.name not in NOT_NAPARI_HASH_USERS
+                       and RAW_HASH_SQL in p.read_text())
+    print("scripts computing their own hash colour:", offenders)
+    assert offenders == []
+
+
+def test_every_napari_writer_imports_the_shared_rule():
+    missing = [name for name in NAPARI_WRITERS if SHARED_IMPORT not in (SCRIPTS / name).read_text()]
+    print("writers not importing the shared rule:", missing)
+    assert missing == []
