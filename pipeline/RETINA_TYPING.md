@@ -1196,22 +1196,37 @@ cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-
 unanchored fit's `w` without showing the other fit's unrelated `w` beside it.
 
 **87 — the three fits in Napari.** `reference/napari_passes_retina_panel36.csv` adds one
-column per fit to the live `_metadata.csv` of the 12 stitched slides: `panel36_unanchored`,
-`panel36_79b`, `panel36_union`. They are named for the 36-type panel rather than "refit"
-because the full metadata file also carries AtoMx's `celltype_refit`, which is InSituType's
-`refit=TRUE`, while all three of these fits are `refit=FALSE`. The colour is a hash of the label,
-so a de novo letter keeps its colour across columns even though letters are not comparable
-across fits. `a` in `panel36_union` and `a` in `denovo_split` are the same colour and different
-populations, while the likely-oligodendrocyte cluster is `w`, `z` and `a` in the three new
-columns, in three colours.
+column per fit to the live `_metadata.csv` of the 12 stitched slides:
+
+| Napari column | fit | Kopah dir |
+|---|---|---|
+| `insitutype_36_default` | unanchored | `stage4_refit` |
+| `insitutype_36_top500` | 79b | `stage4_refit_anchored` |
+| `insitutype_36_mixed` | union | `stage4_refit_union` |
+
+`insitutype`, not `insitutree`: these are flat runs with no hierarchy. `36` is the reference
+list the SME approved; it is not a total like the 75 in `insitutree_75`, which counts all 75
+leaves including 11 de novo ones. Each fit adds up to 27 lettered clusters to the 36. The
+suffix says where the pinned cells came from. Avoid `refit` in these names: the full metadata
+file carries AtoMx's `celltype_refit`, which is `refit=TRUE`, and all three fits are
+`refit=FALSE`.
+
+The colour is a hash of the label, so a de novo letter keeps its colour across columns even
+though letters are not comparable across fits. `a` in `insitutype_36_mixed` and `a` in
+`denovo_split` are the same colour and different populations, while the oligodendrocyte
+cluster is `w`, `z` and `a` in the three new columns, in three colours.
 
 The merge writes the raw hash colour. `celltypes-to-napari-metadata.py` lost the shared
-legibility rule in 7da26a5, and `z` comes out `#473F42` on Napari's black background. So the
-merged files go through `scripts/recolor-napari-metadata.py` on the Mac before upload. That
-re-colours every `*_color` column under the one rule, so a label keeps one colour in all of
-them, and it also lightens the near-black colours in the existing columns. The live files
-since 2026-11-06 hold `insitutree_75`, `insitutree_66`, `denovo_split` and `Region`
-(`.all-columns.bak` keeps the 13-column version). Back each one up as
+legibility rule in 7da26a5 (fixed in #143), and `z` comes out `#473F42` on Napari's black
+background. On the Mac the merged files are therefore:
+1. cut to `Region, insitutree_75` plus the three new columns with
+   `scripts/select-napari-metadata-columns.py`, dropping `insitutree_66` and `denovo_split`
+   for the SME review;
+2. re-coloured with `scripts/recolor-napari-metadata.py`, so a label keeps one legible colour
+   in every column.
+
+The live files since 2026-11-06 hold `insitutree_75`, `insitutree_66`, `denovo_split` and
+`Region` (`.all-columns.bak` keeps the 13-column version). Back each one up as
 `_metadata.csv.pre-panel36.bak` before the upload, and do one slide first.
 
 ```bash

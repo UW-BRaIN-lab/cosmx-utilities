@@ -1,4 +1,4 @@
 column,stage_dir,result_basename,split_spec,note
-panel36_unanchored,stage4_refit,insitutype_result.h5,,36-type panel with the pinned cells InSituType picked itself - 16 of 36 types got none
-panel36_79b,stage4_refit_anchored,insitutype_result.h5,,36-type panel with 79b's rank-based pinned cells for every type
-panel36_union,stage4_refit_union,insitutype_result.h5,,36-type panel with InSituType's own pinned cells for the 20 native types plus 79b's for the 16 starved ones
+insitutype_36_default,stage4_refit,insitutype_result.h5,,36-type reference with the pinned cells InSituType picked itself - 16 of 36 types got none (the "unanchored" fit)
+insitutype_36_top500,stage4_refit_anchored,insitutype_result.h5,,36-type reference with the 500 best-ranked cells pinned for every type (the 79b fit)
+insitutype_36_mixed,stage4_refit_union,insitutype_result.h5,,36-type reference with InSituType's own pinned cells for 20 types and the top-500 list for the 16 it could not pin (the union fit)
