@@ -22,6 +22,15 @@ def colorable_columns(columns):
     ]
 
 
+def drop_color_columns(metadata):
+    """``metadata`` without its ``*_color`` helper columns.
+
+    napari's hover text for a labels layer lists every column of the layer's
+    ``features`` table, so leaving them in puts a hex code beside every value.
+    Coloring reads ``Gemini.metadata``, which keeps them."""
+    return metadata[[c for c in metadata.columns if not str(c).endswith(COLOR_COLUMN_SUFFIX)]]
+
+
 def categorical_color_map(metadata, col_name):
     """Return ``{category value: hex color string}`` for a categorical column.
 

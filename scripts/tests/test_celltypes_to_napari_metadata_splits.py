@@ -115,6 +115,28 @@ def test_committed_retina_spec_is_valid() -> None:
           f"{', '.join(spec['label'] + ' -> ' + spec['new_name'])}")
 
 
+def test_written_colours_are_legible_on_black() -> None:
+    """The writer must use the shared rule: `z` hashes to #473F42, 2.06:1 on Napari's black background."""
+    from types import SimpleNamespace
+    args = SimpleNamespace(column="fit", with_prob=False)
+    frame = ctn.napari_frame(args, pd.Series(["c_1_1_1", "c_1_1_2", "c_1_1_3"]),
+                             pd.Series(["z", "Rod", None]), pd.Series([0.9, 0.8, None]))
+    colours = dict(zip(frame["fit"], frame["fit_color"]))
+    print(f"  written colours: {colours}")
+    assert colours["z"] != "#473F42"
+    for label in ("z", "Rod"):
+        assert ctn.deterministic_color(label) == colours[label]
+        assert _contrast_against_black(colours[label]) >= 3.0
+    assert colours[""] == ""                      # an untyped cell stays uncoloured
+
+
+def _contrast_against_black(hex_color: str) -> float:
+    channels = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    return (luminance + 0.05) / 0.05
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
@@ -124,6 +146,7 @@ def main() -> None:
         test_unknown_inputs_are_fatal(tmp)
         test_spec_validation(tmp)
         test_committed_retina_spec_is_valid()
+        test_written_colours_are_legible_on_black()
     print("All tests passed.")
 
 

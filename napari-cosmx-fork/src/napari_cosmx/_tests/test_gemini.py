@@ -4,6 +4,8 @@ import pandas as pd
 import zarr
 import pytest
 
+from napari.layers import Labels
+
 from napari_cosmx.gemini import Gemini
 from napari_cosmx import DEFAULT_Z_STEP_UM, DEFAULT_NDIM
 
@@ -155,6 +157,62 @@ def test_gemini_backward_compat_no_ndim(make_napari_viewer, tmp_path):
     assert gem.is_3d is False
     assert gem.z_slices == [0]
     assert gem.z_step_um == DEFAULT_Z_STEP_UM
+
+
+# --- Hover text ---
+
+_HOVER_CSV = (
+    "cell_ID,Region,Region_color,celltype,celltype_color\n"
+    "c_1_1_1,Retina,#AAAAAA,Rod,#1FBD27\n"
+    "c_1_1_2,Retina,#AAAAAA,,\n"
+)
+
+
+def _bare_gemini():
+    """A Gemini without __init__, which needs a Qt window. The hover table is
+    built from self.metadata and self.cells_layer alone."""
+    gem = Gemini.__new__(Gemini)
+    gem.metadata = None
+    gem.cells_layer = None
+    return gem
+
+
+def test_hover_features_omit_color_columns(tmp_path):
+    """napari prints every features column on hover; the *_color columns must not
+    be among them, but Gemini.metadata must keep them for colouring."""
+    csv = tmp_path / "_metadata.csv"
+    csv.write_text(_HOVER_CSV)
+    gem = _bare_gemini()
+    gem.cells_layer = Labels(np.zeros((4, 4), dtype=np.int64))
+
+    gem.read_metadata(csv.as_posix())
+
+    hover = gem.cells_layer.features
+    print("hover columns:", list(hover.columns), "| metadata columns:", list(gem.metadata.columns))
+    assert list(hover.columns) == ["index", "cell_ID", "Region", "celltype"]
+    assert {"Region_color", "celltype_color"} <= set(gem.metadata.columns)
+    assert len(hover) == len(gem.metadata) + 1, "plus the background row"
+    assert hover["index"].tolist()[1:] == gem.metadata.index.tolist()
+
+
+def test_hover_features_built_before_segmentation_match(tmp_path):
+    """add_segmentation builds the table when metadata was read first; it calls
+    the same method, so the two load orders must give the same table."""
+    csv = tmp_path / "_metadata.csv"
+    csv.write_text(_HOVER_CSV)
+    gem = _bare_gemini()
+    gem.read_metadata(csv.as_posix())
+    before = gem._hover_features()
+
+    gem.cells_layer = Labels(np.zeros((4, 4), dtype=np.int64))
+    gem.read_metadata(csv.as_posix())
+
+    print("table built before segmentation:", list(before.columns))
+    pd.testing.assert_frame_equal(
+        before.reset_index(drop=True),
+        gem.cells_layer.features.reset_index(drop=True),
+        check_dtype=False,
+    )
 
 
 # --- Layer metadata tag tests ---
