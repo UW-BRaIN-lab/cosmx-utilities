@@ -1195,6 +1195,128 @@ cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-
 80b now traces a de novo letter from fit A only, so `FOCUS=w` gives the Region of the
 unanchored fit's `w` without showing the other fit's unrelated `w` beside it.
 
+**Result (2026-12-22, job 44496459): `refit=TRUE` names most of the cohort, and exposes the
+Schwann pinned cells.** The fit was compared with the union fit by 80b (job 44552798), by 80c
+(job 44552809), and by 80b again with the fits swapped (job 44554434).
+
+**`refit=TRUE` adds InSituType's own pinned cells to ours.** When `rescale` and `refit` are
+both on, `updateReferenceProfiles()` (InSituType `R/rescaleProfiles.R`, step 3) runs a second
+automatic selection on the rescaled profiles and merges it with the list it was given:
+- A cell pinned in either round stays pinned.
+- A cell the two rounds pin to different types is unpinned.
+
+The refit profiles and the final label overwrite both use the merged set. That is 65,397
+pinned cells against our 20,014, so this fit is not a one-setting change from the union fit.
+Two consequences in the logs:
+- The `.err` line "too few anchors: HRCA_retinal ganglion cell, Parasol ganglion cell" comes
+  from the second round only. Both types are still refit from our pinned cells.
+- The 31 genes "missing from fixed_profiles" are InSituType's platform blacklist: 3
+  "contradictory trend" and 28 "extreme beta" genes, ST18 among them. The union fit's log has
+  the same counts, so this is not new.
+
+| | union | `refit=TRUE` |
+|---|---|---|
+| Named | 100,690 (12.7%) | 683,574 (86.0%) |
+| Pinned | 20,014 | 65,397 |
+| Earned | 80,676 | 618,177 |
+| Largest de novo cluster | `a`, 167,842 | `x`, 36,122 |
+| Oligodendrocyte (earned) | 2,232 (232) | 75,722 (72,473) |
+| Pinned cells whose likelihood picks their type (80c) | 22.8% | 88.1% |
+
+The 88.1% is inflated by the second-round cells, which were chosen because they fit. Types
+whose pinned cells are mostly ours still hold at about 80%: both Schwann types, Mona pigmented
+epithelium and Parasol ganglion. `HRCA_retinal ganglion cell` holds 11.5%, losing to Midget
+ganglion. Most of the de novo clusters left are neuron-like, with high counts.
+
+**The oligodendrocytes now carry three labels.** Union `a`, the cohort's oligodendrocytes
+(80c, 2026-12-21), split as follows:
+
+| Went to | Cells | Where |
+|---|---|---|
+| Oligodendrocyte | 72,274 (43%) | 46% white matter, 37% optic nerve |
+| Mona_myelinating Schwann cell | 51,791 (31%) | 65% white matter, 15% grey matter, 18% optic nerve |
+| Allen_Committed oligodendrocyte precursor | 33,689 (20%) | 53% white matter, 35% grey matter |
+
+- **Mona_myelinating Schwann cell** holds 95,402 earned cells: 59.7% white matter, 14.8% grey
+  matter, 17.8% optic nerve, and 6.7% adjacent soft tissue. In the union fit it held 317, 62.8%
+  of them in adjacent soft tissue. Brain and optic nerve have no Schwann cells.
+- **Committed OPC** holds 40,740 earned cells (5.4% of the cohort). Its 1,989 pinned cells are
+  1,373 from union `m` (grey matter, oligodendrocyte-like), 448 from `a`, and only 23 of ours.
+  Whether `m` is committed OPC or grey-matter oligodendrocyte is a marker question: GPR17,
+  BCAS1, ENPP6 and TNS3 are on the panel, as are MOG and MOBP; OPALIN is not.
+
+**The low-count sink `h` dissolved into the four types on the watch list.** `h` had 86,570
+cells and a profile sum of 80. It went to:
+- Mona_Schwann cell, 23,597. That type now holds 77,041 cells, 34% of them in brain white or
+  grey matter, which makes it a sink.
+- Mona_pigmented epithelial cell, 21,026: 70% adjacent soft tissue, 16% retina. A question for
+  the SMEs.
+- Allen_Fibroblast, 12,112: 59% adjacent soft tissue, 36% optic nerve. Plausible.
+- Mona_pericyte, 10,883: 64% retina, 31% adjacent soft tissue. Plausible.
+
+These are low-count cells, so they merit compartment-level labels only, whatever leaf they
+landed on.
+
+**The rest of the cohort.**
+- `Mona_astrocyte` holds 64,273 earned cells, 68.4% of them in optic nerve. These are mostly
+  optic-nerve astrocytes (87% came from union `z`), named for the first time. About 23% are in
+  brain, where `Allen_Astrocyte` should win.
+- `x` (36,122) is 77% optic nerve and 83% from union `z`. It is astrocyte-like but carries
+  21.5% of the oligodendrocyte marker programme.
+- `t` (20,785) is 73% grey matter, with a profile sum of 109. It is a low-count leftover.
+
+**Why the Schwann types: their pinned cells are partly in the wrong tissue.** 79c's breakdown of
+79b's pinned cells, which the union kept for both types (`stage4_refit/anchor_regions/`):
+
+| Region | Mona_Schwann | Mona_myelinating Schwann | 79b's Oligodendrocyte |
+|---|---|---|---|
+| Adjacent soft tissue | 26.0% | 47.4% | 0.4% |
+| Choroid | 0.6% | 0.0% | 0.0% |
+| White matter | 14.8% | 21.0% | 37.8% |
+| Optic nerve | 12.4% | 18.2% | 3.0% |
+| Grey matter | 14.6% | 2.4% | 58.8% |
+| Retina | 31.6% | 11.0% | 0.0% |
+
+- **Myelinating Schwann** is a mixture: half in soft tissue, where Schwann cells are, and 39% in
+  white matter and optic nerve, where the myelinating cells are oligodendrocytes. A refit
+  averages the two into a myelin profile.
+- **Mona_Schwann** is scattered, mostly in retina, which has no Schwann cells.
+- **The panel explains why the reference profile can't tell them apart.** MPZ, PRX, NCMAP and
+  DRP2, the myelinating-Schwann genes, are all off the 6k panel. On it, that profile is mostly
+  myelin genes the two cell types share.
+- **Adjacent soft tissue is a clean filter.** Oligodendrocyte pinned cells are almost absent
+  there (0.4%).
+
+**79e — restrict a type's pinned cells to its Regions.** It removes the named types' pinned
+cells outside the allowed Regions and passes every other row through unchanged, so a fit on
+its output differs from one on its input only in those types' pinned cells. It refuses:
+- a type or Region spelled differently from the data;
+- a restricted pinned cell missing from the AnnData;
+- a type left with 20 or fewer pinned cells, where InSituType drops a type itself.
+
+For the two Schwann types this keeps about 237 (myelinating) and 133 pinned cells.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && git pull --ff-only && STAGE3_DIR=stage3_refit ANCHORS=stage4_refit/anchors/union_anchors.csv RESTRICT_TYPES="Mona_Schwann cell|Mona_myelinating Schwann cell" ALLOWED_REGIONS="Adjacent soft tissue|Choroid" OUT_BASENAME=union_anchors_schwann_soft_tissue.csv sbatch pipeline/slurm/79e_filter_anchors_by_region.sh
+```
+
+**Next: `rescale=FALSE, refit=TRUE`, our pinned cells only (submitted 2026-12-22).** Once
+refit is on, rescale only feeds the second-round selection: step 4 rebuilds each profile from
+the counts of its pinned cells alone. With rescale off, the fit refits from exactly the union's
+20,014 pinned cells. Against the union fit, the only changes are:
+- each profile is its pinned cells' mean, not the rescaled reference;
+- the 31 blacklisted genes come back, because the blacklist is a rescale step.
+
+The Schwann profiles are about 86% our pinned cells, so they are expected to stay sinks here.
+Committed OPC (23 of ours) and Mona_astrocyte (40) are where this fit can differ most.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_refittrue_norescale INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors.csv N_CLUSTS=27 RESCALE=false REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
+The filtered list then replaces `ANCHORS` in whichever refit is kept, with nothing else
+changed, so the comparison isolates the Schwann pinned cells.
+
 **87 — the three fits in Napari.** `reference/napari_passes_retina_panel36.csv` adds one
 column per fit to the live `_metadata.csv` of the 12 stitched slides:
 
