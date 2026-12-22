@@ -1314,8 +1314,18 @@ Committed OPC (23 of ours) and Mona_astrocyte (40) are where this fit can differ
 cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_refittrue_norescale INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors.csv N_CLUSTS=27 RESCALE=false REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
 ```
 
-The filtered list then replaces `ANCHORS` in whichever refit is kept, with nothing else
-changed, so the comparison isolates the Schwann pinned cells.
+**79e result (job 44556291).** The filtered list kept 133 Mona_Schwann and 237 myelinating
+Schwann pinned cells, cell for cell what 79c's percentages give. The other 19,014 pinned cells
+are unchanged (20,014 -> 19,384).
+
+**The filtered list only holds with `RESCALE=false`.** With rescale on, the second round picks
+Schwann pinned cells again from any Region; on the first refit it added 145 `h` and 40 `z`
+cells to Mona_Schwann. So the filtered fit runs with rescale off, and its baseline is the
+no-rescale fit above. The two differ only in the Schwann pinned cells.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_schwannsoft_norescale INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors_schwann_soft_tissue.csv N_CLUSTS=27 RESCALE=false REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
 
 **87 — the three fits in Napari.** `reference/napari_passes_retina_panel36.csv` adds one
 column per fit to the live `_metadata.csv` of the 12 stitched slides:
