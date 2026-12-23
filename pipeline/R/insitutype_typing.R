@@ -20,6 +20,12 @@
 #               /neg      per-cell mean negprobe count (InSituType background)
 #   --reference  GBmap panel-restricted reference CSV (genes x cell types; first
 #                column "gene" is the row index). See pipeline/reference/.
+#   --anchors    OPTIONAL CSV of explicit pinned cells (rank_anchors.R): cell_id,
+#                anchor_type. Without it, update_reference_profiles=TRUE makes
+#                updateReferenceProfiles() derive its own through find_anchor_cells(),
+#                which on the retina refit left 16 of 36 types uncalibrated. NOTE that
+#                insitutype() OVERWRITES each anchor cell's label with its anchor type,
+#                ignoring the likelihoods, so an anchor is a guaranteed call.
 # Outputs:
 #   --output-rds  full insitutype() result (clust, prob, profiles, logliks) as .rds —
 #                 the canonical R object; load it for a later interactive
@@ -89,6 +95,8 @@ seed <- as.integer(opt$seed %||% 0)
 # Optional 6k-panel gene restriction (FAQ subset from select_informative_genes.R). When
 # unset, the full shared panel is used (original behavior).
 keep_genes_path <- opt[["keep-genes"]]
+# Optional explicit pinned cells (rank_anchors.R). Unset = InSituType derives its own.
+anchors_path <- opt$anchors
 
 # --- read the stage-4a input -------------------------------------------------
 message(sprintf("%s, reading %s", Sys.time(), opt$input))
@@ -149,12 +157,26 @@ message(sprintf("%s, insitutype: n_clusts=%s update_reference=%s rescale=%s refi
                 if (length(n_clusts) > 1) sprintf("%d:%d", min(n_clusts), max(n_clusts))
                   else as.character(n_clusts),
                 update_reference, rescale, refit, refinement))
+if (!is.null(anchors_path)) message(sprintf("explicit anchors from %s", anchors_path))
+anchors <- NULL
+if (!is.null(anchors_path)) {
+  source(file.path(dirname(sub("--file=", "",
+         grep("--file=", commandArgs(FALSE), value = TRUE)[1])), "anchors_io.R"))
+  anchors <- read_anchors_csv(anchors_path, rownames(x))
+  if (!update_reference) {
+    message("WARNING: --anchors was given but --update-reference is false. ",
+            "updateReferenceProfiles() is what consumes anchors, so they will NOT be used ",
+            "to calibrate anything; insitutype() will still overwrite their labels.")
+  }
+}
+
 res <- InSituType::insitutype(
   x = x,
   neg = neg[rownames(x)],
   n_clusts = n_clusts,
   reference_profiles = ref,
   update_reference_profiles = update_reference,
+  anchors = anchors,
   rescale = rescale,
   refit = refit,
   refinement = refinement,

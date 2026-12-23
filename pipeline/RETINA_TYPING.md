@@ -790,7 +790,7 @@ the rest went into the fit uncalibrated. That is not a K problem and no gene set
 It has to be settled before 73, not after: 73's criterion 2 scores each gene against the
 **reference profiles**, so changing the type list changes the gene set, which changes K.
 
-Three stages measure it. All three are minutes on `ckpt`; none of them needs a refit.
+Four stages measure it. All four are minutes on `ckpt`; none of them needs a refit.
 
 **77 — which types were actually calibrated.** Reads the full `.rds` 80 saves (`clust`,
 `profiles`, `anchors`) and reports, per reference type, the cells pinned to it and the total
@@ -801,6 +801,663 @@ the biology, which is why it appears nowhere in the output.
 ```bash
 cd ~/cosmx-utilities-retina && sbatch pipeline/slurm/77_reference_calibration.sh
 ```
+
+**77b — for an uncalibrated type, is it SUPPLY or COMPETITION?** 77 says a type got no
+pinned cells and 78 says it has a near-identical neighbour, but neither says whether the
+cells that could have anchored it are missing or merely taken, and the two have opposite
+fixes. 77b counts both, per type and per (cosine, depth) floor: `n_candidates`, the cells
+above both floors for that profile on its own, and `n_exclusive`, the subset where that type
+is also the argmax — the pool that survives `updateReferenceProfiles()`'s per-cell
+winner-take-all. A large pool with no exclusive cells is competition, and the lever is
+InSituType's `anchors` argument, which we pass as `NULL` and let it derive; an empty pool is
+absent supply, which no anchor scheme fixes and only a merge or a drop resolves. The same run
+prints median counts per assigned cluster, so a de novo cluster that is simply depth-limited
+is not mistaken for a reference failure.
+
+```bash
+cd ~/cosmx-utilities-retina && sbatch pipeline/slurm/77b_anchor_supply.sh
+```
+
+Give it the same `STAGE4_DIR` and `REFERENCE_BASENAME` you gave 77, plus `INPUT_KEY` for the
+counts HDF5 and `KEEP_GENES_KEY` for 73's gene list — the cosine is not invariant to the gene
+set, so measuring on a wider panel than the fit used reports a supply the fit never saw.
+
+**What 77b measured on the refit, 2026-12-14** (job 44190971, `stage4_refit`, 794,769 cells,
+3,420 shared genes, tables under `stage4_refit/reference_triage/`).
+
+**Only 5.6% of the cohort reaches cosine 0.30 with ANY reference profile.** Summing
+`n_exclusive` across the 36 types counts each cell exactly once, for its own argmax type, and
+gives **44,873 of 794,769** — of which `Oligodendrocyte` alone holds 22,628. So 94.4% of cells
+sit below InSituType's default `min_anchor_cosine` for every type in the reference. The
+calibration step never saw them.
+
+**The cosine bar, not the likelihood ratio, is what starves a type.** The earlier reading —
+that a collinear neighbour wins the per-cell contest and the loser goes uncalibrated — holds
+for exactly ONE of the 16 uncalibrated types (`Mona_myelinating Schwann cell`, 583 candidates,
+3 exclusive, lost to `Mona_astrocyte`). Nine have no pool at 0.30 at all: `Cone
+photoreceptor`, `HRCA_rod bipolar cell` and `OPC` have **zero** cells there, and
+`Allen_Microglia` has two — yet those four were given 5,023, 1,416, 1,316 and 137 cells, on
+profiles no cell in the cohort resembles at the bar InSituType itself uses.
+
+**That emptiness is the FLOOR, not the tissue** (job 44192350, floors extended down to 0.1).
+At cosine 0.10 the same nine hold 68,774 to 343,805 candidates each, and every one has
+between 278 and 6,938 argmax-exclusive cells — more than the 2,000 InSituType would take.
+No reference type is absent from this tissue. What collapses instead is the *meaning* of the
+bar: **reach goes from 5.6% of cells at 0.30 to 77.9% at 0.10**, exclusive shares for the
+starved types run 0.2-10%, and `HRCA_astrocyte` is the argmax for 22 of the 36 types. At 0.10
+nearly every cell is within the bar of nearly every profile, so lowering `min_anchor_cosine`
+to AtoMx's 0.1 would not hand `Cone photoreceptor` cone-like cells — it would hand it cells.
+
+**The cohort sits in a gap, and no single threshold closes it.** Where similarity still
+discriminates (0.30) 94.4% of cells reach nothing; where cells are plentiful (0.10)
+similarity no longer discriminates. So the lever is not a threshold at all but a RANK:
+per type, the top N cells by cosine among its argmax-exclusive pool, passed to
+`insitutype()`'s `anchors` argument, which we currently leave NULL. At 0.10 every starved
+type has enough of a pool for that to be well defined.
+
+**79b — the rank-based anchor list.** Builds exactly that. Per reference type it takes the
+cells that type wins outright (argmax over all reference profiles, so the pools are disjoint
+by construction) and keeps the top `N_ANCHOR_CELLS` by cosine. Both arms of a collinear pair
+get calibrated from their own best evidence instead of one taking all, and no absolute bar is
+chosen. It refuses a type whose pool is under `MIN_ANCHORS` rather than declaring a profile
+platform-corrected on a handful of cells.
+
+⚠ **Every anchor is a guaranteed call, not a candidate.** The last line of `insitutype()` is
+`out$clust[!is.na(anchors)] <- anchors[...]`, a hard overwrite that ignores the likelihoods.
+At the default 500 per type on 34 types that is up to 17,000 cells, ~2.1% of the cohort,
+force-labelled — including for a type the tissue may not contain. 79b prints the total; check
+it against the fit's per-type counts afterwards, and treat any type whose final count is close
+to its anchor count as unsupported by anything but the pinning.
+
+A profile that is never any cell's argmax gets nothing, at any floor, and that is the correct
+answer: merging or dropping it is the remaining move. On the refit all 16 starved types have
+argmax pools of 278–6,938 at cosine 0.10, so this reaches all of them.
+
+**InSituType's own rule, read from the 75n dump rather than inferred.** `get_anchor_stats()`
+computes RAW cosine between counts and profiles — the same formula as `reference_cosine.R`,
+so 77b's and 79b's numbers are on InSituType's scale by construction. Background is estimated
+but enters only the `Mstep` likelihood, never the cosine. `choose_anchors_from_stats()` then
+ranks by `llr * cos * (llr > min_anchor_llr) * (cos > min_anchor_cosine)`, where `llr` is the
+per-count log-likelihood minus the runner-up's. Theirs is a LIKELIHOOD ordering gated by
+cosine; ours is a cosine ordering. That is the whole of the ganglion inversion. Note also
+`min_anchor_llr = 0.03` — `insitutype()` passes its own default down over
+`updateReferenceProfiles()`'s 0.01 — and that any type ending with ≤ 20 anchors is announced
+in the stage-80 `.err` as *"removed from consideration"*.
+
+**Read stage 80's own `.err` first — it says this before any diagnostic does.**
+
+```bash
+grep -A2 "too few anchors" pipeline/logs/insitutype_<jobid>.err && grep "Estimate platform effect" pipeline/logs/insitutype_<jobid>.err
+```
+
+On the refit (job 44104719) those two lines read *"too few anchors ... removed from
+consideration"* for **exactly the 16 types** 77 later found uncalibrated, and *"Estimate
+platform effect given 12764 anchor across 20 cell types"* — the same 12,764 over 20. The
+whole finding was in the log on 2026-12-13. "Removed from consideration" means removed from
+the PLATFORM-EFFECT ESTIMATION, not from the fit: those types still won 5,023 cone, 4,205
+amacrine, 1,316 OPC and so on, on profiles the correction was never estimated from. Run this
+grep on every stage-80 job before anything else.
+
+**Run 2026-12-14** (job 44193461): 71.1% of cells eligible at cosine ≥ 0.10 / depth ≥ 100;
+**36 of 36 types anchored, 0 refused**; 17,640 cells pinned (2.22% of the cohort). Every one
+of the 16 previously-starved types reached the 500 cap except `Mona_VSMC` (pool 140). Read
+`med_cos` with `coherence` beside it: **24 of the 36 anchor below cosine 0.30**, InSituType's
+own bar for a match, from `Mona_Schwann` (0.141) and `Mona_VSMC` (0.147) upward; the 12 above
+it are the astrocytes, oligodendrocyte, rod, macrophage, both ganglion types, excitatory
+neuron, melanocyte and the Allen vascular set. High
+coherence with low `med_cos` is a platform shift and is exactly what calibration repairs; low
+coherence is a type the tissue does not hold, and no anchoring fixes that.
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 KEEP_GENES_KEY=stage4_refit/gene_selection/kept_genes.txt sbatch pipeline/slurm/79b_rank_anchors.sh
+```
+
+**79c — are the incoherent types absent, or just somewhere else?** 79b's run flagged four
+types low on BOTH `med_cos` and `coherence`, and all four are Mona: `Mona_Schwann` 0.14/0.32,
+`Mona_VSMC` 0.15/0.35, `Mona_myelinating Schwann` 0.20/0.46, `Mona_pigmented epithelial`
+0.19/0.46. "Drop them" is the obvious reading and may be wrong — Schwann cells belong in
+optic nerve and the pigmented types in RPE/choroid, so a type genuinely confined to a
+minority region looks incoherent measured across a retina-dominated cohort.
+
+79c asks where the anchors landed, using the same cohort-normalised concentration as 79 —
+`(share − baseline) / (1 − baseline)`, which means the same thing in a region of any size,
+unlike raw percentages. Concentrated + incoherent is a real population the profile describes
+badly, and must NOT be dropped on coherence; spread + incoherent is a scattering, and should
+be. Reads obs only, backed.
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE3_DIR=stage3_refit STAGE4_DIR=stage4_refit sbatch pipeline/slurm/79c_anchor_regions.sh
+```
+
+## Justifying a merge: count the genes, do not score the profiles
+
+A merge decision must not rest on a cosine. A pair near 1.0 has two causes that the number
+cannot tell apart: the types differ in genes the panel does not carry (merging is honest), or
+they differ in genes it does carry which are swamped by the thousands they share (merging
+destroys a real distinction). `panel_separability.py` asks it in gene space instead, over
+three gates — discriminating in the full source transcriptome, carried by the 6k panel,
+above background in OUR tissue.
+
+The asymmetry is what makes it decisive, and it only runs one way. **No** discriminating gene
+reaching the panel means the assay never measured the difference, so no fit can recover it and
+merging is justified on construction. Discriminating genes being present proves only that
+"the panel cannot see it" is unavailable as an argument — whether the FIT separates them is a
+counts question, and a weaker claim.
+
+```bash
+uv run --no-project --python 3.12 --with pandas --with numpy python pipeline/python/panel_separability.py --source ~/keene-lab/retina-brain/HRCA-Monavarfeshani-Allen-combined-profile.csv --panel-genes pipeline/reference/cosmx_6k_panel_genes.txt --merges pipeline/reference/retina_type_merges_refit.csv --output-dir panel_separability/ --all-pairs
+```
+
+**Run on the pairs #140 proposes to merge, measured 2026-12-15:**
+
+| pair | discriminating (21,040 genes) | on the 6k panel | panel cosine |
+|---|---|---|---|
+| Midget vs Parasol ganglion | 602 | **243** | 0.9509 |
+| Parasol vs HRCA_retinal ganglion | 547 | **211** | 0.9586 |
+| Midget vs HRCA_retinal ganglion | 261 | **118** | 0.9851 |
+| Allen_CGE vs Allen_MGE | 1,168 | **475** | 0.8832 |
+
+**Full sweep with the tissue gate, 2026-12-15 — 1,128 pairs, ZERO unresolvable.** Adding
+`--tissue-stats` (only 1,285 of 6,175 panel genes clear 3x background in our cells) the four
+pairs keep 17, 37, 42 and 94 usable genes:
+
+| pair | on panel | **also above background here** |
+|---|---|---|
+| Midget vs HRCA_retinal ganglion | 118 | **17** |
+| Parasol vs HRCA_retinal ganglion | 211 | **37** |
+| Midget vs Parasol ganglion | 243 | **42** |
+| Allen_CGE vs Allen_MGE | 475 | **94** |
+
+The usable genes are interpretable, not residue: `CCK` 1453 vs 31 CPM and `PVALB` 1.3 vs 42
+for CGE/MGE; `ARPP21` 0.8 vs 129 and `ZEB2` 148 vs 6.5 for Midget vs Parasol. **The panel
+measures these distinctions**, so the starvation is a fitting failure, not a measurement
+limit, and merging would hide it rather than fix it.
+
+Read the margin honestly, though. Across all 1,128 pairs the median is 555 usable genes and
+the 25th percentile 456; the ganglion pairs are the three weakest in the entire reference,
+and 17 is the minimum. `--min-genes 10` is a chosen floor, not a principled one, so 17
+clears it without comfort. The conservative direction helps: `above_bg` is crit1's 3x bar, so
+genes below it that still carry signal are not counted, and the true usable count is higher
+than reported. Nothing is unresolvable even under that strict gate.
+
+What this does NOT settle is whether the fit can USE 17 genes at CosMx depth against the
+thousands the pair shares. That is a counts argument and needs its own measurement.
+
+## PR merge sequence
+
+Decided 2026-12-15. Do NOT merge #140 before the union re-fit is read — it changes the
+reference underneath the comparison and we lose the ability to attribute the result.
+
+1. **Read the union re-fit** (`stage4_refit_union`) — DONE 2026-12-15, job 44220820. The
+   pass mark pre-registered here (108,837) was wrong: it treated the unanchored fit as having
+   no pinned cells. The correct bar was 96,073 (76,059 earned + 20,014 pinned); the union
+   scored 100,690 and passes, but 79b earned more. See the three-fit table below.
+2. **Re-run `panel_separability.py --tissue-stats`** with the refit's `gene_selection.csv`.
+   This is what decides #140's fate, and it is minutes of work.
+3. **Then #140**, revised or withdrawn on that evidence — as drafted it argues the merges from
+   cosine 0.9958–0.9963, which the gene counts above contradict. Its microglia restoration
+   stands on separate evidence (0 pinned cells for the copy we kept) and is unaffected.
+   It also overrides Pepple's 2026-11-25 ruling on `HRCA_retinal ganglion cell`; if the
+   ganglion merge goes, re-examine that override rather than let it ride.
+4. **#139** (docs) is independent and can go any time.
+5. **#141** (this branch) after the union re-fit is written up, so the result ships with the
+   tools that produced it.
+
+Merging #140 changes the type count, so the gene selection, the K sweep and the anchor list
+all have to be rebuilt after it: 73 → 74 → 79b → 79d → 80. That is the reason to settle the
+reference before spending another anchor cycle, not after.
+
+**Three fits compared — and a correction (2026-12-15).** An earlier version of this section
+called the 79b re-fit a failure. That was a bookkeeping error: it subtracted the pinned cells
+from the anchored runs and NOT from the unanchored baseline. But `insitutype()` overwrites the
+anchors it derives itself exactly as it overwrites a supplied list, so the unanchored fit's
+named calls include its own 12,764 pinned cells. Earned = named minus pinned, for every run:
+
+| fit | job | named | pinned | **earned** |
+|---|---|---|---|---|
+| unanchored | 44104719 | 88,823 | 12,764 | **76,059** (9.57%) |
+| 79b list, all 36 types ours | 44200798 | 103,699 | 17,640 | **86,059** (10.83%) |
+| 79d union, native + ours | 44220820 | 100,690 | 20,014 | **80,676** (10.15%) |
+
+**79b is the best of the three: +10,000 earned calls (+13%).** The union beats unanchored by
+4,617 but loses to 79b by 5,383. Per-type pinned counts for the unanchored fit are 79d's
+"native" rows, read off that fit's own `$anchors`.
+
+The "replacement destroyed the working types" story that motivated 79d was mostly the same
+bookkeeping error. Compared earned-to-earned: `Excitatory neuron` earned **3** cells in the
+unanchored fit (2,000 pinned) — it was already pinned-only, never collapsed; `Midget ganglion`
+went 41 -> 136 -> 217; `Allen_Astrocyte` 158 -> 137 -> 21. 79d was built to repair a loss that
+was largely not there.
+
+**One loss is real and unexplained: `Oligodendrocyte` earned 2,130 -> 211 (79b) -> 232
+(union).** Restoring its 2,000 native anchors did not help, so its anchor count is not the
+cause; a newly calibrated type is taking its cells. `OPC` is the obvious suspect in the union
+(+5,460 earned) but `Oligodendrocyte` collapsed under 79b too, where `OPC` gained only 941.
+White matter and optic nerve are 44.6% of this cohort, so where those cells went has to be
+measured before any anchored fit is adopted.
+
+Two other large movers need the same scrutiny before being called gains: `Allen_endothelial`
++5,454 earned under 79b (but only +435 under the union, on a similar anchor count — so WHICH
+cells anchor it matters, not how many), and `Allen_Fibroblast` +2,319 under 79b, -1,910 under
+the union.
+
+79d stays in the toolchain — union is still a legitimate option and its result is above — but
+the case for it rested on the error and should not be cited.
+
+**80b — where did the oligodendrocytes go?** Compares two fits cell by cell. Each fit's
+labels are exported with their pinned status (R), then traced in both directions and joined to
+Region (Python). Every count is split pinned vs earned in BOTH fits. De novo letters are never
+matched across fits, because they are relabelled between runs.
+
+```bash
+cd ~/cosmx-utilities-retina && git pull && STAGE3_DIR=stage3_refit FIT_A=stage4_refit/insitutype_result.rds LABEL_A=unanchored FIT_B=stage4_refit_anchored/insitutype_result.rds LABEL_B=79b sbatch pipeline/slurm/80b_compare_fits.sh
+```
+
+What to read: the OUTFLOW block for cells EARNED as Oligodendrocyte in the unanchored fit, then
+the Region table's "left for ..." rows. If they left for OPC and sit in white matter, OPC's
+calibration is pulling mature oligodendrocytes, and 79b cannot be adopted as is. If they left
+for de novo clusters in gray matter, the move may be a correction, consistent with 79c finding
+Oligodendrocyte's anchors in gray matter rather than white matter.
+
+**Result (2026-12-15, jobs 44226023 and 44227634).** Both runs reproduce the earned totals per
+cell (76,059 / 86,059 / 80,676). Together the three fits form a near-factorial design:
+
+- The 20 natively anchored types have the SAME anchors in the unanchored fit and the union, and
+  different ones in 79b.
+- The 16 starved types have nearly the same anchors in 79b and the union (the union's fallback
+  is 79b's list minus 390 collisions), and none in the unanchored fit.
+
+So an effect seen in both anchored fits comes from calibrating the starved types. An effect seen
+in 79b alone comes from replacing the native anchors.
+
+| Effect (vs unanchored) | 79b | union | So it comes from |
+|---|---|---|---|
+| Earned Oligodendrocyte -> a de novo cluster | 1,944 of 2,130 (`z`) | 1,899 of 2,130 (`a`) | the starved types (shared) |
+| ... share of those cells in optic nerve | 50.8% | 49.6% | |
+| Allen_endothelial cell earned from unanchored `u` | 5,443 | 468 | 79b's native anchors |
+| Midget -> Parasol ganglion, net | 357 | <= 7 | 79b's native anchors |
+| HRCA_RPE -> Allen_Committed OPC, net | 146 | <= 7 | 79b (Committed OPC: 500 ours vs 23 native) |
+| OPC earned from unanchored `s` | 1,440 | 5,796 | shared; union OPC is 11.7% adjacent soft tissue |
+
+The Oligodendrocyte loss survives with Oligodendrocyte's own anchors held fixed, so 79b's choice
+of Oligodendrocyte anchors did not cause it. The earlier reading, that 79b calibrated on cells
+the unanchored fit called `w`, is withdrawn.
+
+With `rescale = TRUE, refit = FALSE`, a type's anchors reach its profile only through the
+platform effect. That effect is estimated once, from all anchors pooled ("Estimate platform
+effect given N anchor across K cell types"). Adding 16 types to the pool changes every profile.
+
+Still open:
+- Are the de novo destinations the cohort sink, or an oligodendrocyte-like cluster? The union's
+  `a` is its largest de novo cluster, at 167,842 cells.
+- Did the Oligodendrocyte profile itself move between fits?
+
+**The destination is `w`, not the sink (transitions.csv, 2026-12-15).** Both anchored fits send
+the oligodendrocytes to a de novo cluster built mostly from the unanchored fit's own `w`:
+
+| Destination | Cells | From unanchored `w` | From `s` | From Oligodendrocyte |
+|---|---|---|---|---|
+| union `a` | 167,842 | 71.7% | 27.1% | 1.1% |
+| 79b `z` | 130,750 | 90.1% | 7.0% | 2.9% |
+
+So `w` already existed in the unanchored fit, and was large there. 67% of 79b's Oligodendrocyte
+pinned cells (ranked by cosine to the Oligodendrocyte reference) were `w` cells.
+
+The working hypothesis is that `w` is the cohort's oligodendrocytes, which no fit calls by name.
+On this reading the 2,130 earned cells were the fringe the named profile held. 80c tests it.
+
+**The two oligodendrocyte copies differ mostly by atlas (panel_separability.py, 2026-12-15).**
+Mona_oligodendrocyte vs Allen_Oligodendrocyte:
+
+| Genes that separate them | Count |
+|---|---|
+| in the full transcriptome | 1,237 |
+| on the panel | 507 |
+| detected here | 260 |
+
+Of the 260:
+- 158 (61%) go the same way, by at least 2x, as the Mona-vs-Allen offset across all 32
+  non-oligodendrocyte types (r = 0.62).
+- 132 also separate the two OPC copies; 127 of those go the same way.
+
+The canonical genes agree within about 2x:
+
+| Gene | Mona (CPM) | Allen (CPM) |
+|---|---|---|
+| MBP | 3,908 | 4,414 |
+| MOG | 672 | 675 |
+| ST18 | 4,601 | 4,688 |
+| TF | 1,590 | 1,530 |
+| PLP1 | 2,529 | 5,612 |
+
+So most of the 260 measures the atlases, not the cells. The merge was decided on the counts test
+(10 of a 400-count cell's expected counts sit on genes that differ by 2x or more), and it stands.
+
+The atlas offset is real, though, and InSituType corrects it with ONE factor per gene pooled
+across all three atlases. Whether that pooled factor is a compromise is section 4 of 80c.
+
+**80c — compare the fits' profiles.** Reads the full fit .rds files.
+
+1. Decomposes each fit's rescale into a per-gene and a per-type term.
+2. Shows how the Oligodendrocyte profile moved on its own top genes.
+3. Scores every de novo cluster against the reference and the Oligodendrocyte marker programme.
+4. Reports which cluster each pinned cell would pick on likelihood alone.
+5. With COUNTS_KEY: re-estimates the per-gene correction separately within each atlas's types,
+   and tests that against random groupings of the same types.
+
+```bash
+cd ~/cosmx-utilities-retina && git pull && REFERENCE_BASENAME=retina_refit_panel.csv FITS="unanchored=stage4_refit/insitutype_result.rds|79b=stage4_refit_anchored/insitutype_result.rds|union=stage4_refit_union/insitutype_result.rds" COUNTS_KEY=stage4_refit/insitutype_input.h5 sbatch pipeline/slurm/80c_compare_fit_profiles.sh
+```
+
+**Result (2026-12-21, job 44486738): the oligodendrocytes are lost to a frozen profile, not
+to the atlas mix.**
+
+- **`w` is the oligodendrocytes.** These are unanchored `w`, 79b `z` and union `a` (122,730 /
+  130,750 / 167,842 cells). Each has Oligodendrocyte as its best reference match and Committed
+  OPC second. Their cosine to that fit's own fitted Oligodendrocyte profile is 0.945 / 0.968 /
+  0.945, and they carry 72-88% of its 20-gene marker programme.
+- **For most types a de novo cluster beats a frozen profile.** With `refit=FALSE` the named
+  profile is fixed, while a de novo cluster is fitted to the cells, so it becomes a data-fitted
+  copy of the named type and wins on likelihood. Of InSituType's own pinned cells, only 22.0%
+  (unanchored), 33.0% (79b) and 22.8% (union) have their pinned type as likelihood argmax.
+  - Oligodendrocyte: 1,444 of 2,000 prefer `w` (unanchored), 464 of 500 prefer `z` (79b),
+    1,900 of 2,000 prefer `a` (union).
+  - Excitatory neuron: 0 of 2,000 hold (they go to `e`). Midget ganglion: 34 of 1,731 hold
+    (`o`). Müller: 0 of 184 hold (`x`).
+  - Types that hold: rods 98%, RPE 96%, horizontal 96%, VSMC 89%, Allen pericyte 88%.
+
+  The pinned-label overwrite hides all of this, which is why earned is the only honest count.
+- **The per-atlas correction is real but small.** One correction per gene per atlas removes
+  18.4% of what the pooled correction leaves. Random three-way groupings of the same types
+  remove 12.9% (95th percentile 14.8%, p = 0.005), and the atlas pairs disagree by ≥2× on
+  16-27% of genes. Most of what is left over is type-by-type mismatch, which no per-gene
+  correction fixes. Atlas is also confounded with tissue (Mona = eye and optic nerve,
+  HRCA = retina, Allen = brain). And the pooled correction barely depends on which cells are
+  pinned: r = 0.992 between fits whose pins differ entirely, with 26-31 genes moved ≥2×.
+- Section 1's "not a pure gene × type rescale" (R² 0.84-0.85, residual sd 1.4 log2) is
+  unexplained. Near-zero reference entries could produce it; unchecked.
+
+**Next: `refit=TRUE` on the union pins.** It rebuilds each named profile from its pinned
+cells, which is per type, where the mismatch is. Why the union pins rather than 79b's:
+- they cover all 36 types;
+- they keep InSituType's own pins for the 20 native types;
+- 79b's Committed OPC pins prefer RPE (169 of 500).
+
+Attractor watch: some union pins prefer `h`, a low-count cluster (profile sum 80, like
+unanchored's sink `s` at 76). That is 382 of 494 for Mona_pigmented epithelial, 154/500 for
+Mona_Schwann, 128/163 for Mona_pericyte and 105/130 for Allen_Fibroblast. A type rebuilt from
+those cells could become a sink.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_refittrue INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors.csv N_CLUSTS=27 REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
+80b now traces a de novo letter from fit A only, so `FOCUS=w` gives the Region of the
+unanchored fit's `w` without showing the other fit's unrelated `w` beside it.
+
+**Result (2026-12-22, job 44496459): `refit=TRUE` names most of the cohort, and exposes the
+Schwann pinned cells.** The fit was compared with the union fit by 80b (job 44552798), by 80c
+(job 44552809), and by 80b again with the fits swapped (job 44554434).
+
+**`refit=TRUE` adds InSituType's own pinned cells to ours.** When `rescale` and `refit` are
+both on, `updateReferenceProfiles()` (InSituType `R/rescaleProfiles.R`, step 3) runs a second
+automatic selection on the rescaled profiles and merges it with the list it was given:
+- A cell pinned in either round stays pinned.
+- A cell the two rounds pin to different types is unpinned.
+
+The refit profiles and the final label overwrite both use the merged set. That is 65,397
+pinned cells against our 20,014, so this fit is not a one-setting change from the union fit.
+Two consequences in the logs:
+- The `.err` line "too few anchors: HRCA_retinal ganglion cell, Parasol ganglion cell" comes
+  from the second round only. Both types are still refit from our pinned cells.
+- The 31 genes "missing from fixed_profiles" are InSituType's platform blacklist: 3
+  "contradictory trend" and 28 "extreme beta" genes, ST18 among them. The union fit's log has
+  the same counts, so this is not new.
+
+| | union | `refit=TRUE` |
+|---|---|---|
+| Named | 100,690 (12.7%) | 683,574 (86.0%) |
+| Pinned | 20,014 | 65,397 |
+| Earned | 80,676 | 618,177 |
+| Largest de novo cluster | `a`, 167,842 | `x`, 36,122 |
+| Oligodendrocyte (earned) | 2,232 (232) | 75,722 (72,473) |
+| Pinned cells whose likelihood picks their type (80c) | 22.8% | 88.1% |
+
+The 88.1% is inflated by the second-round cells, which were chosen because they fit. Types
+whose pinned cells are mostly ours still hold at about 80%: both Schwann types, Mona pigmented
+epithelium and Parasol ganglion. `HRCA_retinal ganglion cell` holds 11.5%, losing to Midget
+ganglion. Most of the de novo clusters left are neuron-like, with high counts.
+
+**The oligodendrocytes now carry three labels.** Union `a`, the cohort's oligodendrocytes
+(80c, 2026-12-21), split as follows:
+
+| Went to | Cells | Where |
+|---|---|---|
+| Oligodendrocyte | 72,274 (43%) | 46% white matter, 37% optic nerve |
+| Mona_myelinating Schwann cell | 51,791 (31%) | 65% white matter, 15% grey matter, 18% optic nerve |
+| Allen_Committed oligodendrocyte precursor | 33,689 (20%) | 53% white matter, 35% grey matter |
+
+- **Mona_myelinating Schwann cell** holds 95,402 earned cells: 59.7% white matter, 14.8% grey
+  matter, 17.8% optic nerve, and 6.7% adjacent soft tissue. In the union fit it held 317, 62.8%
+  of them in adjacent soft tissue. Brain and optic nerve have no Schwann cells.
+- **Committed OPC** holds 40,740 earned cells (5.4% of the cohort). Its 1,989 pinned cells are
+  1,373 from union `m` (grey matter, oligodendrocyte-like), 448 from `a`, and only 23 of ours.
+  Whether `m` is committed OPC or grey-matter oligodendrocyte is a marker question: GPR17,
+  BCAS1, ENPP6 and TNS3 are on the panel, as are MOG and MOBP; OPALIN is not.
+
+**The low-count sink `h` dissolved into the four types on the watch list.** `h` had 86,570
+cells and a profile sum of 80. It went to:
+- Mona_Schwann cell, 23,597. That type now holds 77,041 cells, 34% of them in brain white or
+  grey matter, which makes it a sink.
+- Mona_pigmented epithelial cell, 21,026: 70% adjacent soft tissue, 16% retina. A question for
+  the SMEs.
+- Allen_Fibroblast, 12,112: 59% adjacent soft tissue, 36% optic nerve. Plausible.
+- Mona_pericyte, 10,883: 64% retina, 31% adjacent soft tissue. Plausible.
+
+These are low-count cells, so they merit compartment-level labels only, whatever leaf they
+landed on.
+
+**The rest of the cohort.**
+- `Mona_astrocyte` holds 64,273 earned cells, 68.4% of them in optic nerve. These are mostly
+  optic-nerve astrocytes (87% came from union `z`), named for the first time. About 23% are in
+  brain, where `Allen_Astrocyte` should win.
+- `x` (36,122) is 77% optic nerve and 83% from union `z`. It is astrocyte-like but carries
+  21.5% of the oligodendrocyte marker programme.
+- `t` (20,785) is 73% grey matter, with a profile sum of 109. It is a low-count leftover.
+
+**Why the Schwann types: their pinned cells are partly in the wrong tissue.** 79c's breakdown of
+79b's pinned cells, which the union kept for both types (`stage4_refit/anchor_regions/`):
+
+| Region | Mona_Schwann | Mona_myelinating Schwann | 79b's Oligodendrocyte |
+|---|---|---|---|
+| Adjacent soft tissue | 26.0% | 47.4% | 0.4% |
+| Choroid | 0.6% | 0.0% | 0.0% |
+| White matter | 14.8% | 21.0% | 37.8% |
+| Optic nerve | 12.4% | 18.2% | 3.0% |
+| Grey matter | 14.6% | 2.4% | 58.8% |
+| Retina | 31.6% | 11.0% | 0.0% |
+
+- **Myelinating Schwann** is a mixture: half in soft tissue, where Schwann cells are, and 39% in
+  white matter and optic nerve, where the myelinating cells are oligodendrocytes. A refit
+  averages the two into a myelin profile.
+- **Mona_Schwann** is scattered, mostly in retina, which has no Schwann cells.
+- **The panel explains why the reference profile can't tell them apart.** MPZ, PRX, NCMAP and
+  DRP2, the myelinating-Schwann genes, are all off the 6k panel. On it, that profile is mostly
+  myelin genes the two cell types share.
+- **Adjacent soft tissue is a clean filter.** Oligodendrocyte pinned cells are almost absent
+  there (0.4%).
+
+**79e — restrict a type's pinned cells to its Regions.** It removes the named types' pinned
+cells outside the allowed Regions and passes every other row through unchanged, so a fit on
+its output differs from one on its input only in those types' pinned cells. It refuses:
+- a type or Region spelled differently from the data;
+- a restricted pinned cell missing from the AnnData;
+- a type left with 20 or fewer pinned cells, where InSituType drops a type itself.
+
+For the two Schwann types this keeps about 237 (myelinating) and 133 pinned cells.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && git pull --ff-only && STAGE3_DIR=stage3_refit ANCHORS=stage4_refit/anchors/union_anchors.csv RESTRICT_TYPES="Mona_Schwann cell|Mona_myelinating Schwann cell" ALLOWED_REGIONS="Adjacent soft tissue|Choroid" OUT_BASENAME=union_anchors_schwann_soft_tissue.csv sbatch pipeline/slurm/79e_filter_anchors_by_region.sh
+```
+
+**Next: `rescale=FALSE, refit=TRUE`, our pinned cells only (submitted 2026-12-22).** Once
+refit is on, rescale only feeds the second-round selection: step 4 rebuilds each profile from
+the counts of its pinned cells alone. With rescale off, the fit refits from exactly the union's
+20,014 pinned cells. Against the union fit, the only changes are:
+- each profile is its pinned cells' mean, not the rescaled reference;
+- the 31 blacklisted genes come back, because the blacklist is a rescale step.
+
+The Schwann profiles are about 86% our pinned cells, so they are expected to stay sinks here.
+Committed OPC (23 of ours) and Mona_astrocyte (40) are where this fit can differ most.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_refittrue_norescale INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors.csv N_CLUSTS=27 RESCALE=false REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
+**79e result (job 44556291).** The filtered list kept 133 Mona_Schwann and 237 myelinating
+Schwann pinned cells, cell for cell what 79c's percentages give. The other 19,014 pinned cells
+are unchanged (20,014 -> 19,384).
+
+**The filtered list only holds with `RESCALE=false`.** With rescale on, the second round picks
+Schwann pinned cells again from any Region; on the first refit it added 145 `h` and 40 `z`
+cells to Mona_Schwann. So the filtered fit runs with rescale off, and its baseline is the
+no-rescale fit above. The two differ only in the Schwann pinned cells.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_schwannsoft_norescale INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors_schwann_soft_tissue.csv N_CLUSTS=27 RESCALE=false REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
+**Results (2026-12-23).** The jobs:
+- fit norescale, job 44554440;
+- fit schwannsoft, job 44557031;
+- 80b union vs norescale, job 44610869;
+- 80b norescale vs schwannsoft, job 44610871.
+
+Both fits peaked at about 21.7 GB, so `--mem=64G` is enough for a `rescale=FALSE` fit. 80b
+confirms the pinned cells are exactly ours: 20,014 in union and norescale, 19,384 in
+schwannsoft.
+
+| | union | norescale | schwannsoft |
+|---|---|---|---|
+| earned (% of cells) | 80,676 (10.2%) | 385,333 (48.5%) | 314,153 (39.5%) |
+| Oligodendrocyte earned | 232 | 19,118 | 19,001 |
+| Mona_myelinating Schwann earned | 317 | 25,604 | 1,048 |
+| Mona_Schwann earned | 699 | 72,857 | 19,670 |
+| Committed OPC earned | 321 | 122 | 121 |
+
+The no-rescale fit refits from our pinned cells alone:
+- Union `h` dissolves the same way it did with rescale on:
+  - Mona_Schwann, 24.8k;
+  - pigmented epithelial, 23.3k (65% soft tissue);
+  - Fibroblast, 10.8k (63% soft tissue);
+  - pericyte, 10.7k (65% retina).
+
+  So the stromal split comes from our pinned cells, not from the second round.
+- Committed OPC stays small: 122 earned, against 40,740 with rescale on. That sink came from
+  InSituType's own second-round pinned cells.
+- Union `a` mostly does not become Oligodendrocyte:
+  - 66% goes to one de novo cluster, `i` (110k cells), with `a`'s Region mix (53% white
+    matter);
+  - 12% goes to `c`, 63% white matter;
+  - only 11% goes to Oligodendrocyte.
+
+  The earned Oligodendrocytes sit mostly in optic nerve (56.5%). With rescale on,
+  Oligodendrocyte earned 72k, from 3,249 pinned cells. So the white-matter oligodendrocytes
+  join the type only when InSituType adds pinned cells of its own.
+
+The Region filter did two of the three things it was meant to:
+- **Myelinating Schwann** fell back to 1,048 earned cells. 68% are in soft tissue, 3% in white
+  matter.
+- **Mona_Schwann** stopped collecting brain: white plus gray matter fell from 34% to 6% of its
+  earned cells. It still earns 19.7k cells, mostly soft tissue (64%), retina (16%) and optic
+  nerve (14%).
+- **The freed cells did not go to Oligodendrocyte**, which is unchanged at about 19k earned.
+  They went to one new de novo cluster, `y`: 23.0k cells from myelinating Schwann (66% white
+  matter) and 40.7k from Mona_Schwann (41% white matter, 24% soft tissue).
+
+So the Schwann pinned cells were one sink, and the filter removes it. The oligodendrocyte loss
+is a separate problem. The mean profile of the union's 2,000 Oligodendrocyte pinned cells does
+not win the white-matter cells; a de novo cluster takes them instead. Those pinned cells are
+the unanchored fit's own, not 79b's, so 79c's Region table (79b's pool, 59% gray matter) does
+not describe them.
+
+Before changing the Oligodendrocyte pool, 80c measures what `i`, `c` and `y` are:
+- if they are oligodendrocyte twins, the next fix is the Oligodendrocyte pool;
+- if `y` is a flat, low-count cluster, it should stay unnamed.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && REFERENCE_BASENAME=retina_refit_panel.csv FITS="norescale=stage4_refit_union_refittrue_norescale/insitutype_result.rds|schwannsoft=stage4_refit_union_schwannsoft_norescale/insitutype_result.rds|refittrue=stage4_refit_union_refittrue/insitutype_result.rds" sbatch pipeline/slurm/80c_compare_fit_profiles.sh
+```
+
+**87 — the three fits in Napari.** `reference/napari_passes_retina_panel36.csv` adds one
+column per fit to the live `_metadata.csv` of the 12 stitched slides:
+
+| Napari column | fit | Kopah dir |
+|---|---|---|
+| `insitutype_36_default` | unanchored | `stage4_refit` |
+| `insitutype_36_top500` | 79b | `stage4_refit_anchored` |
+| `insitutype_36_mixed` | union | `stage4_refit_union` |
+
+`insitutype`, not `insitutree`: these are flat runs with no hierarchy. `36` is the reference
+list the SME approved; it is not a total like the 75 in `insitutree_75`, which counts all 75
+leaves including 11 de novo ones. Each fit adds up to 27 lettered clusters to the 36. The
+suffix says where the pinned cells came from. Avoid `refit` in these names: the full metadata
+file carries AtoMx's `celltype_refit`, which is `refit=TRUE`, and all three fits are
+`refit=FALSE`.
+
+The colour is a hash of the label, so a de novo letter keeps its colour across columns even
+though letters are not comparable across fits. `a` in `insitutype_36_mixed` and `a` in
+`denovo_split` are the same colour and different populations, while the oligodendrocyte
+cluster is `w`, `z` and `a` in the three new columns, in three colours.
+
+The merge writes the raw hash colour. `celltypes-to-napari-metadata.py` lost the shared
+legibility rule in 7da26a5 (fixed in #143), and `z` comes out `#473F42` on Napari's black
+background. On the Mac the merged files are therefore:
+1. cut to `Region, insitutree_75` plus the three new columns with
+   `scripts/select-napari-metadata-columns.py`, dropping `insitutree_66` and `denovo_split`
+   for the SME review;
+2. re-coloured with `scripts/recolor-napari-metadata.py`, so a label keeps one legible colour
+   in every column.
+
+The live files since 2026-11-06 hold `insitutree_75`, `insitutree_66`, `denovo_split` and
+`Region` (`.all-columns.bak` keeps the 13-column version). Back each one up as
+`_metadata.csv.pre-panel36.bak` before the upload, and do one slide first.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && git pull --ff-only && NAPARI_PASSES=napari_passes_retina_panel36.csv MERGE_INTO_DIR=$HOME/retina_napari_panel36_live NAPARI_OUT_DIR=$HOME/retina_napari_panel36_out sbatch pipeline/slurm/87_napari_metadata.sh
+```
+
+Then re-fit with it. `ANCHORS` is the only change from the run that produced the current fit,
+and `KEEP_GENES` must be the same list 79b ranked on or the ranking describes a different
+gene space than the fit scores in. Write to a NEW `STAGE4_DIR` so the two fits can be
+compared rather than one overwriting the other:
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit_anchored INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes.txt ANCHORS=stage4_refit/anchors/anchors.csv N_CLUSTS=27 sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
+```
+
+Then 77 and 77b again on `stage4_refit_anchored`. The test is whether all 34 types receive
+pinned cells AND the named share rises above the refit's 11.2% — the first without the second
+would mean the anchors calibrated the profiles without making them competitive, which is a
+real possible outcome given how flat the de novo profiles are.
+
+**The supply count predicts the pinned count.** For nine calibrated types the two agree within
+a few per cent — rod 498 pinned / 500 candidates, `Allen_VSMC` 315/316, `Allen_Committed OPC`
+23/23, `Allen_Fibroblast` 130/133, `HRCA_RPE` 181/184, `Horizontal cell` 23/24,
+`Allen_endothelial` 531/547, `Allen_pericyte` 482/525, `Allen_Astrocyte` 1,495/1,554 — and the
+three types reading 2,000/1,998 are the `n_anchor_cells = 2000` cap, not a coincidence. That
+agreement is the evidence the measurement matches what InSituType computes.
+
+**But the argmax is not InSituType's rule.** `Parasol ganglion cell` holds 3,036 argmax cells
+and was pinned 0; `Midget ganglion cell` holds 42 and was pinned 1,731 — inverted. Six types
+land in neither bucket for this reason, so `n_exclusive` is a proxy, not the criterion.
+Settling it needs `find_anchor_cells`, which 75n now dumps.
+
+**Depth splits the de novo sink in two.** Against a cohort median of 255 counts: `s` (237,671
+cells) sits at 143 with 35.6% below 100, and `aa` (68,497) at 145 with 33.1% — 38.5% of the
+cohort, compartment-level at best. `z` (75,631, median 265) and `w` (122,730, median 354) are
+at or above the cohort median, so depth does NOT explain them. The deep de novo clusters —
+`e` 1,760, `r` 1,703, `p` 1,463, `n` 1,423, `f` 1,418 — are genuine off-reference populations.
 
 **78 — how far apart the types are, on the genes the fit sees.** Two profiles that are nearly
 identical split a cell's evidence and both lose. Measured on the full panel 2026-11-09:
@@ -1085,6 +1742,13 @@ cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina
 Read it for the three groups the collapse did not separate: midget vs parasol ganglion
 against the generic `HRCA_retinal ganglion cell`, midget vs cone bipolar, and CGE vs MGE. A
 927-vs-0 split inside any of them is the measurement to take back to the specialists.
+
+Then 77b on the same fit, which is what decides whether the remaining uncalibrated types can
+be rescued at all (keep `STAGE4_DIR` identical to the 77 submit above):
+
+```bash
+cd ~/cosmx-utilities-retina && STAGE4_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv INPUT_KEY=stage4_refit/insitutype_input.h5 KEEP_GENES_KEY=stage4_refit/gene_selection/kept_genes.txt sbatch pipeline/slurm/77b_anchor_supply.sh
+```
 
 Then the fit itself, with the pruned panel and the swept K, followed by the triage section
 above — markers, component decomposition, and the SME naming round — before 84 and 85.

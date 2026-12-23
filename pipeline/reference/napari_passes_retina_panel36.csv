@@ -1,0 +1,4 @@
+column,stage_dir,result_basename,split_spec,note
+insitutype_36_default,stage4_refit,insitutype_result.h5,,36-type reference with the pinned cells InSituType picked itself - 16 of 36 types got none (the "unanchored" fit)
+insitutype_36_top500,stage4_refit_anchored,insitutype_result.h5,,36-type reference with the 500 best-ranked cells pinned for every type (the 79b fit)
+insitutype_36_mixed,stage4_refit_union,insitutype_result.h5,,36-type reference with InSituType's own pinned cells for 20 types and the top-500 list for the 16 it could not pin (the union fit)

@@ -27,7 +27,8 @@
 # It uses --no-project with an explicit dependency list rather than the project environment:
 # `uv sync` would also build napari-cosmx-fork, a GUI package irrelevant here, and a job
 # should not depend on a project env being in any particular state. Warm the cache once on a
-# login node (same command, it is cheap) so the compute node does not need to resolve.
+# login node (same command, run from OUTSIDE the repo for the .python-version reason below; it
+# is cheap) so the compute node does not need to resolve.
 #
 # Required env (from pipeline/.env):
 #   KOPAH_ENDPOINT_URL, KOPAH_BUCKET, KOPAH_PREFIX,
@@ -157,14 +158,17 @@ while IFS=, read -r column stage_dir result_basename split_spec _note; do
         echo "    applying splits from ${split_spec}"
     fi
 
-    uv run --no-project ${UV_DEPS} \
+    # Run uv from $WORK, not the repo: --no-project still honours the repo's .python-version
+    # (pinned to an exact patch release since 7b1933d), and a compute node that lacks that
+    # interpreter fails with "No interpreter found". Every path passed below is absolute.
+    (cd "$WORK" && uv run --no-project ${UV_DEPS} \
         python -u "${REPO_DIR}/scripts/celltypes-to-napari-metadata.py" \
             --typing-h5 "$WORK/typing_${pass_number}.h5" \
             --flatfiles "$WORK/flat" \
             --column "$column" \
             --merge-into "$WORK/metadata" \
             --out-dir "$WORK/metadata" \
-            ${SPLIT_ARGS[@]+"${SPLIT_ARGS[@]}"}
+            ${SPLIT_ARGS[@]+"${SPLIT_ARGS[@]}"})
 done < <(tail -n +2 "$PASSES_CSV")
 
 (( pass_number > 0 )) || { echo "ERROR: $PASSES_CSV defined no passes" >&2; exit 1; }
