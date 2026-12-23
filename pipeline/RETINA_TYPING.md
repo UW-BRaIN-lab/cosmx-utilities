@@ -1327,6 +1327,68 @@ no-rescale fit above. The two differ only in the Schwann pinned cells.
 cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && STAGE4_DIR=stage4_refit_union_schwannsoft_norescale INPUT_DIR=stage4_refit REFERENCE_BASENAME=retina_refit_panel.csv KEEP_GENES=stage4_refit/gene_selection/kept_genes_union3436.txt ANCHORS=stage4_refit/anchors/union_anchors_schwann_soft_tissue.csv N_CLUSTS=27 RESCALE=false REFIT=true sbatch --account=glioblastoma --partition=gpu-l40s --qos=normal --gres=gpu:1 pipeline/slurm/80_insitutype.sh
 ```
 
+**Results (2026-12-23).** The jobs:
+- fit norescale, job 44554440;
+- fit schwannsoft, job 44557031;
+- 80b union vs norescale, job 44610869;
+- 80b norescale vs schwannsoft, job 44610871.
+
+Both fits peaked at about 21.7 GB, so `--mem=64G` is enough for a `rescale=FALSE` fit. 80b
+confirms the pinned cells are exactly ours: 20,014 in union and norescale, 19,384 in
+schwannsoft.
+
+| | union | norescale | schwannsoft |
+|---|---|---|---|
+| earned (% of cells) | 80,676 (10.2%) | 385,333 (48.5%) | 314,153 (39.5%) |
+| Oligodendrocyte earned | 232 | 19,118 | 19,001 |
+| Mona_myelinating Schwann earned | 317 | 25,604 | 1,048 |
+| Mona_Schwann earned | 699 | 72,857 | 19,670 |
+| Committed OPC earned | 321 | 122 | 121 |
+
+The no-rescale fit refits from our pinned cells alone:
+- Union `h` dissolves the same way it did with rescale on:
+  - Mona_Schwann, 24.8k;
+  - pigmented epithelial, 23.3k (65% soft tissue);
+  - Fibroblast, 10.8k (63% soft tissue);
+  - pericyte, 10.7k (65% retina).
+
+  So the stromal split comes from our pinned cells, not from the second round.
+- Committed OPC stays small: 122 earned, against 40,740 with rescale on. That sink came from
+  InSituType's own second-round pinned cells.
+- Union `a` mostly does not become Oligodendrocyte:
+  - 66% goes to one de novo cluster, `i` (110k cells), with `a`'s Region mix (53% white
+    matter);
+  - 12% goes to `c`, 63% white matter;
+  - only 11% goes to Oligodendrocyte.
+
+  The earned Oligodendrocytes sit mostly in optic nerve (56.5%). With rescale on,
+  Oligodendrocyte earned 72k, from 3,249 pinned cells. So the white-matter oligodendrocytes
+  join the type only when InSituType adds pinned cells of its own.
+
+The Region filter did two of the three things it was meant to:
+- **Myelinating Schwann** fell back to 1,048 earned cells. 68% are in soft tissue, 3% in white
+  matter.
+- **Mona_Schwann** stopped collecting brain: white plus gray matter fell from 34% to 6% of its
+  earned cells. It still earns 19.7k cells, mostly soft tissue (64%), retina (16%) and optic
+  nerve (14%).
+- **The freed cells did not go to Oligodendrocyte**, which is unchanged at about 19k earned.
+  They went to one new de novo cluster, `y`: 23.0k cells from myelinating Schwann (66% white
+  matter) and 40.7k from Mona_Schwann (41% white matter, 24% soft tissue).
+
+So the Schwann pinned cells were one sink, and the filter removes it. The oligodendrocyte loss
+is a separate problem. The mean profile of the union's 2,000 Oligodendrocyte pinned cells does
+not win the white-matter cells; a de novo cluster takes them instead. Those pinned cells are
+the unanchored fit's own, not 79b's, so 79c's Region table (79b's pool, 59% gray matter) does
+not describe them.
+
+Before changing the Oligodendrocyte pool, 80c measures what `i`, `c` and `y` are:
+- if they are oligodendrocyte twins, the next fix is the Oligodendrocyte pool;
+- if `y` is a flat, low-count cluster, it should stay unnamed.
+
+```bash
+cd ~/cosmx-utilities-retina && [ "$(git branch --show-current)" = retina-anchor-supply ] && REFERENCE_BASENAME=retina_refit_panel.csv FITS="norescale=stage4_refit_union_refittrue_norescale/insitutype_result.rds|schwannsoft=stage4_refit_union_schwannsoft_norescale/insitutype_result.rds|refittrue=stage4_refit_union_refittrue/insitutype_result.rds" sbatch pipeline/slurm/80c_compare_fit_profiles.sh
+```
+
 **87 — the three fits in Napari.** `reference/napari_passes_retina_panel36.csv` adds one
 column per fit to the live `_metadata.csv` of the 12 stitched slides:
 
