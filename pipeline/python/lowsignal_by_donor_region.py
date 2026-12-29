@@ -91,7 +91,7 @@ def paired_view(frame_a: pd.DataFrame, frame_b: pd.DataFrame, name_a: str, name_
     return pd.DataFrame(rows)
 
 
-def _parse_typed(specs: list[str]) -> dict[str, Path]:
+def parse_typed(specs: list[str]) -> dict[str, Path]:
     typed = {}
     for spec in specs:
         name, sep, path = spec.partition("=")
@@ -125,7 +125,7 @@ def main() -> None:
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
 
-    typed = _parse_typed(args.typed)
+    typed = parse_typed(args.typed)
     pair = None
     if args.pair:
         pair = tuple(args.pair.split(":", 1))
